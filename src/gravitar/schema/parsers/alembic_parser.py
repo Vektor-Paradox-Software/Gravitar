@@ -411,9 +411,7 @@ def _walk_upgrade(tree: ast.Module, source_file: str, revision: str | None) -> _
     inside the body, and calls on ``B`` get translated to their equivalent
     ``op.*`` ops with ``table=T``. Pre-R1 this used a flat ``ast.walk``
     that only matched calls on the literal receiver ``op`` — every op
-    inside a batch block was invisible, the dominant source of the pre-
-    amendment false positives per readiness doc D1 (526 batch blocks
-    across the pinned corpus).
+    inside a batch block was invisible.
 
     SPEC-12 Amendment §Scenario E (accounting identity): returns a
     ``_WalkContext`` so the caller can report notes for unrecognized ops
