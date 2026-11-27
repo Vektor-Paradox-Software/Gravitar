@@ -44,6 +44,27 @@ dev = [
 [tool.hatch.build.targets.wheel]
 packages = ["src/gravitar"]
 
+# The source distribution lists exactly what it ships, so local build
+# environments and other untracked files in the build directory are never
+# packaged.
+[tool.hatch.build.targets.sdist]
+only-include = [
+    "src/gravitar",
+    "tests",
+    "docs",
+    "examples",
+    "benchmarks",
+    "scripts",
+    ".gravitar.yml.example",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "SECURITY.md",
+    "CONTRIBUTING.md",
+    "pyproject.toml",
+]
+exclude = ["__pycache__", "*.py[cod]"]
+
 [tool.ruff]
 line-length = 100
 target-version = "py311"

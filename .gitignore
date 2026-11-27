@@ -12,6 +12,8 @@ wheels/
 .venv/
 venv/
 env/
+.*-venv/
+*-venv/
 
 # Test and analysis artifacts
 .pytest_cache/

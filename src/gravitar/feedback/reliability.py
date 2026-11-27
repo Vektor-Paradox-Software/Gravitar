@@ -36,8 +36,7 @@ def reliability_multiplier(confirm_count: int, dismiss_count: int) -> float:
     unconditionally would mean every finding's confidence is cut roughly in half
     by default — forever, in any repo that has never used `gravitar feedback`.
     This returns 1.0 (no adjustment) until a pattern has at least one recorded
-    outcome; a future cross-repo/cloud-pooled observation count is the seam this
-    gate is designed to be superseded by, not a workaround for it.
+    outcome.
     """
     if confirm_count + dismiss_count == 0:
         return 1.0

@@ -15,24 +15,32 @@ content (also available as a standalone file at
 ```yaml
 name: schema drift check
 
+# Use `pull_request`, not `pull_request_target`. Gravitar imports your models
+# package, which runs that code. Under `pull_request`, GitHub runs fork PRs
+# with a read-only token and no secrets. See docs/github-actions.md.
 on:
   pull_request:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   gravitar:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
 
       # Gravitar imports your models package directly (to read SQLAlchemy's
-      # metadata), so your project's own dependencies must be installed too —
+      # metadata), so your project's own dependencies must be installed too,
       # not just Gravitar itself.
       - name: Install project dependencies
         run: pip install -r requirements.txt
@@ -74,6 +82,23 @@ it a real gate:
 
 Now a PR that introduces schema drift cannot be merged until it's fixed.
 
+## Security: Gravitar runs your model code
+
+To read SQLAlchemy metadata, Gravitar imports your models package (and, for
+Django, your app's models and migration files). Importing a module runs its
+top-level code. Treat `gravitar check` like your test suite: it executes code
+from the checkout it analyzes.
+
+- Trigger the workflow with `pull_request`. For pull requests from forks,
+  GitHub then runs the job with a read-only token and without repository
+  secrets.
+- Do not run Gravitar under `pull_request_target` or `workflow_run` on code
+  from a pull request. Those triggers can expose secrets and a write-scoped
+  token to that code.
+- Keep `permissions: contents: read` unless a later step needs more.
+- Only pass `--live-db-url` in jobs that never run untrusted pull request
+  code, and use a read-only database role (see the README).
+
 ## Useful flags for CI
 
 - `gravitar check --format json` — machine-readable output if you want to parse
@@ -92,6 +117,9 @@ be explicit about it.
 - **Exit code 2, "could not import either of ('models', 'app.models')"** — your
   models package has a different name or location. Run `gravitar init` locally
   and set `models.paths` in the generated `.gravitar.yml`.
+- **Exit code 3, "cannot import models package":** a package named in
+  `models.paths` failed to import, usually because one of your project's own
+  dependencies is not installed in the job.
 - **Exit code 2, "alembic.ini not found"** — same idea, but for the Alembic side;
   set `alembic.config` or `alembic.script_location`.
 - **Exit code 3** — Gravitar couldn't complete the analysis (an unparseable
