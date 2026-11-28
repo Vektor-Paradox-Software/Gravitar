@@ -107,8 +107,7 @@ def test_review_demoted_finding_maps_to_level_note_kind_review() -> None:
 
 
 def test_confidence_maps_to_rank_times_100() -> None:
-    """Amendment C.R14: ``rank`` = confidence × 100. The readiness doc's
-    "``rank`` 0-100 confidence" wording."""
+    """``rank`` = confidence × 100, on SARIF's 0-100 ``rank`` scale."""
     finding = _finding(confidence=0.75)
     log = json.loads(format_sarif([finding], tables_analyzed=1, columns_analyzed=1))
 

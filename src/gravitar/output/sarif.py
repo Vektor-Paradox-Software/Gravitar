@@ -12,8 +12,8 @@ Mapping Gravitar → SARIF:
                              - kind="fail", severity="error"   → level=error, kind=fail
                              - kind="fail", severity="warning" → level=warning, kind=fail
                              - kind="review"                   → level=note, kind=review
-- ``confidence``           → ``result.rank`` (×100 per the readiness doc's
-                             "``rank`` 0-100 confidence" bullet)
+- ``confidence``           → ``result.rank`` (×100, SARIF's 0-100
+                             ``rank`` scale)
 - ``finding_id``           → ``result.partialFingerprints.findingId``
 - ``source``               → ``result.locations[0].physicalLocation``
 - ``evidence[*]``          → part of the message text (concatenated as

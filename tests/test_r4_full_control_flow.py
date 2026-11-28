@@ -2,8 +2,7 @@
 + in-file helper inlining with recursion guard.
 
 The R4 subset covered loop unroll and external_call notes. R4 full
-picks up the remaining long-tail control-flow patterns the readiness
-doc called out:
+picks up the remaining long-tail control-flow patterns:
 
 - **Constant folding** (D6): module-level ``NAME = <literal>`` (e.g.
   ``TABLE_NAME = "widgets"``) folds into every ``op.*`` call that

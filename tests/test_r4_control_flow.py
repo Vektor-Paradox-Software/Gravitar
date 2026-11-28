@@ -3,11 +3,10 @@
 Pre-R4, the walker descended into loop bodies but didn't resolve the
 loop variable — a migration like ``for t in ("logs", "events"):
 op.create_table(t, ...)`` produced ``Operation(table=None)`` for each
-op (readiness D6). And a helper call like ``add_audit_columns(op,
+op. And a helper call like ``add_audit_columns(op,
 "widgets")`` was invisible: the walker only matched calls whose
 receiver was literally ``op``, so plain-function calls that received
-op as an argument were silently dropped (readiness: Airflow has 13 of
-these).
+op as an argument were silently dropped (Airflow has many of these).
 
 R4's full statement walker (constant folding of module-level ``NAME =
 <literal>``, in-file helper inlining with recursion guard, conditional

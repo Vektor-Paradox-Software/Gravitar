@@ -4,7 +4,7 @@ Alembic shipped a new default template in 1.11 that writes the revision
 identifiers as annotated assignments — `revision: str = "..."` and
 `down_revision: Union[str, Sequence[str], None] = None`. Gravitar M12 only
 matched `ast.Assign`, so every file created from the current template
-produced an empty schema with no error (readiness doc S1). R9 fixes that
+produced an empty schema with no error. R9 fixes that
 and promises:
 
 1. 1.10.4-style (plain `revision = "..."`) and 1.11.3-style (annotated)

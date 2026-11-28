@@ -1,7 +1,7 @@
 """SPEC-16 Amendment R11: per-file fault isolation.
 
 Pre-R11, a single unparseable migration file aborted the whole run with
-EXIT_ANALYSIS_ERROR 3 — readiness doc S10 reports Mealie ships a file with
+EXIT_ANALYSIS_ERROR 3. Mealie, for example, ships a file with
 PEP 758 `except A, B:` syntax that only parses on 3.14. R11 isolates those
 failures: the bad file becomes a placeholder Revision with a `parse_error`
 note, and every other revision in the directory parses as usual. The run
