@@ -1,7 +1,7 @@
 # GitHub Actions integration
 
-This is the copy-paste path to running Gravitar as a required check on every pull
-request. It should work verbatim in any repository that already has SQLAlchemy
+This is the copy-paste path to running Gravitar on every pull request. It should
+work verbatim in any repository that already has SQLAlchemy
 models at a conventional package path (`models/` or `app/models/`) and an
 Alembic migration history discoverable from an `alembic.ini`. If your layout
 differs, use a `.gravitar.yml` — see [configuration.md](configuration.md).
@@ -71,16 +71,19 @@ Push the workflow file and open a PR. The `gravitar` check will run automaticall
 On a clean repository it exits `0` and the check passes; if the PR introduces
 drift, it exits `1` with the specific findings printed in the job log.
 
-## 4. Make it a required status check (recommended)
+## 4. Optional: make it a required status check
 
-Without this step, Gravitar runs and reports but doesn't block anything. To make
-it a real gate:
+Gravitar is an early release and can report findings that are not real drift
+(see the README's Known limitations). Run it in report-only mode first and
+review what it finds on your repository. If its results are reliable there and
+you want it to block merges:
 
 1. Go to **Settings → Branches** in your GitHub repository.
 2. Add (or edit) a branch protection rule for your default branch.
 3. Under **Require status checks to pass before merging**, add the `gravitar` job.
 
-Now a PR that introduces schema drift cannot be merged until it's fixed.
+A PR that fails the check then cannot be merged until the finding is fixed,
+baselined, or excluded.
 
 ## Security: Gravitar runs your model code
 

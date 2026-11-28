@@ -6,6 +6,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning:
 ## [Unreleased]
 
 ### Documentation
+- README, GitHub Actions guide, and package metadata now describe Gravitar as
+  an early release that is not yet validated as a blocking merge gate, and
+  recommend report-only mode first.
 - README: new "Known limitations" section listing what Gravitar does and does
   not compare, unsupported ORMs, and cases that can produce false findings.
 - README and the GitHub Actions guide: Gravitar imports your models package to
@@ -22,6 +25,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning:
 - The test workflow and the example workflow now use a read-only
   `GITHUB_TOKEN`, pin actions to commit SHAs, and do not persist checkout
   credentials.
+- New release workflow publishes to PyPI with Trusted Publishing from a
+  version tag, behind a protected `pypi` environment. No API token is stored
+  in GitHub.
 
 ### Packaging
 - The source distribution now lists the files it ships explicitly, so local

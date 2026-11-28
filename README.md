@@ -1,9 +1,14 @@
 # Gravitar
 
-Gravitar is a command-line tool and GitHub Actions integration that catches **schema
-drift** before it reaches production: the class of bug where your SQLAlchemy models
-say one thing about your database schema and your Alembic migration history says
-another.
+Gravitar is an early-stage command-line tool for detecting **schema drift**: the
+class of bug where your SQLAlchemy models say one thing about your database schema
+and your Alembic migration history says another.
+
+> **Status: early release (0.1.x).** Gravitar is not yet validated as a blocking
+> merge gate. On real-world projects it can report findings that are not real
+> drift and can miss drift it does not yet understand (see
+> [Known limitations](#known-limitations)). Start by running it in report-only
+> mode and reviewing its findings before you make it a required check.
 
 It's easy to introduce this kind of bug without noticing. Someone adds a column to a
 model and forgets the migration. Someone hand-edits a migration and the type doesn't
@@ -14,7 +19,7 @@ quietly disagreed about your schema, and the failure shows up as a runtime error
 against a real database.
 
 Gravitar checks for that disagreement without connecting to a database and without
-LLM calls, and is designed to run as a required check on every pull request. It
+LLM calls, and runs in CI on pull requests. It
 reads Alembic migration files as source code and does not execute them. To read
 your models, it imports your models package, so it runs inside your project's
 Python environment (see [Security](#security)).
@@ -22,7 +27,7 @@ Python environment (see [Security](#security)).
 ## What it checks
 
 Given a repository with SQLAlchemy declarative models and an Alembic migration
-history, `gravitar check` detects:
+history, `gravitar check` looks for:
 
 - **Missing table** — a model declares a table no migration creates
 - **Missing column** — a model declares a column no migration adds
@@ -241,7 +246,7 @@ access needed) and use that, not an application or admin credential.
 
 ## GitHub Actions
 
-The whole point of Gravitar is to run automatically on every pull request. The
+Gravitar is built to run automatically on pull requests. The
 copy-paste integration lives in [docs/github-actions.md](docs/github-actions.md); the
 short version:
 
@@ -253,8 +258,8 @@ short version:
   run: gravitar check
 ```
 
-`gravitar check` exits non-zero when drift is found, so adding it as a required
-status check blocks the merge automatically.
+`gravitar check` exits non-zero when it reports drift. Review its findings on your
+repository before making it a required status check; see the guide.
 
 ## Exit codes
 
