@@ -197,3 +197,48 @@ def test_unparseable_revision_demotes_findings_on_tables_it_names(tmp_path: Path
     assert errors == [], payload
     notes = [n for n in payload["notes"] if n["reason"] == "parse_error"]
     assert notes and notes[0]["tables"] == ["widgets"], payload
+
+
+def _sqlmodel_style_models(root: Path) -> None:
+    """A base shaped like SQLModel's: ``metadata`` plus ``_sa_registry``,
+    with no ``registry`` attribute."""
+    (root / "models").mkdir(parents=True, exist_ok=True)
+    (root / "models" / "__init__.py").write_text(
+        "from sqlalchemy import Column, Integer, String\n"
+        "from sqlalchemy.orm import registry\n"
+        "_reg = registry()\n"
+        "class SQLModel:\n"
+        "    metadata = _reg.metadata\n"
+        "    _sa_registry = _reg\n"
+        "@_reg.mapped\n"
+        "class Widget:\n"
+        '    __tablename__ = "widgets"\n'
+        "    id = Column(Integer, primary_key=True)\n"
+        "    name = Column(String(50), nullable=False)\n",
+        encoding="utf-8",
+    )
+
+
+def test_sqlmodel_style_base_is_discovered(tmp_path: Path) -> None:
+    """full-stack-fastapi-template: SQLModel keeps its registry in
+    ``_sa_registry``. Its tables must be analyzed."""
+    _layout(tmp_path, '    op.create_table("widgets",\n' + _COLUMNS)
+    _sqlmodel_style_models(tmp_path)
+
+    payload = run_check(tmp_path)
+
+    assert payload["status"] == "clean", payload
+    assert payload["summary"]["tables_analyzed"] == 1
+
+
+def test_zero_model_tables_with_migration_tables_is_a_config_error(tmp_path: Path) -> None:
+    """When no model table is found but migrations create tables, the run
+    reports a configuration error instead of orphaned-table drift."""
+    _layout(tmp_path, '    op.create_table("widgets",\n' + _COLUMNS)
+    (tmp_path / "models" / "__init__.py").write_text("# no models here\n")
+
+    payload = run_check(tmp_path)
+
+    assert payload["status"] == "error", payload
+    assert "no model tables found" in payload["error"], payload
+    assert payload["findings"] == []

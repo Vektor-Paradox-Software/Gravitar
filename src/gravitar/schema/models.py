@@ -18,8 +18,9 @@ def load_model_schema(package_paths: list[str], base_classes: list[str] | None =
     """Import model packages and extract schema from SQLAlchemy metadata.
 
     Declarative bases are detected structurally — an object with both a `.metadata`
-    (MetaData) and a `.registry` (registry) — rather than by isinstance-checking a
-    specific metaclass. Legacy `declarative_base()` bases and SQLAlchemy 2.0-style
+    (MetaData) and a registry (`.registry`, or SQLModel's `._sa_registry`), rather
+    than by isinstance-checking a specific metaclass. Legacy `declarative_base()` bases
+    and SQLAlchemy 2.0-style
     `DeclarativeBase` subclasses both satisfy this without sharing a common type.
 
     If `base_classes` is given (matching the `.gravitar.yml` `models.base_classes`
@@ -73,11 +74,21 @@ def load_model_schema(package_paths: list[str], base_classes: list[str] | None =
     return tables
 
 
+def _registry_of(obj: object) -> Registry | None:
+    """The SQLAlchemy registry behind a declarative base. SQLAlchemy bases
+    expose it as ``registry``; SQLModel exposes it as ``_sa_registry``."""
+    for attr in ("registry", "_sa_registry"):
+        value = getattr(obj, attr, None)
+        if isinstance(value, Registry):
+            return value
+    return None
+
+
 def _is_declarative_base(obj: object) -> bool:
     return (
         isinstance(obj, type)
         and isinstance(getattr(obj, "metadata", None), MetaData)
-        and isinstance(getattr(obj, "registry", None), Registry)
+        and _registry_of(obj) is not None
     )
 
 
@@ -89,7 +100,9 @@ def _table_source_locations(base: type) -> dict[str, tuple[str, int | None]]:
     with no line number.
     """
     locations: dict[str, tuple[str, int | None]] = {}
-    registry: Registry = base.registry  # type: ignore[attr-defined]
+    registry = _registry_of(base)
+    if registry is None:
+        return locations
     for mapper in registry.mappers:
         table = mapper.local_table
         if not isinstance(table, SATable):
@@ -125,7 +138,9 @@ def load_model_tablenames(
             obj = getattr(module, name)
             if not _is_declarative_base(obj):
                 continue
-            registry: Registry = obj.registry
+            registry = _registry_of(obj)
+            if registry is None:
+                continue
             for mapper in registry.mappers:
                 table = mapper.local_table
                 if isinstance(table, SATable):

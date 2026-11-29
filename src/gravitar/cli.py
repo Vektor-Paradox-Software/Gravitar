@@ -128,6 +128,13 @@ def _analyze_tree(
         )
 
     migration_result = build_migration_result(revisions)
+    if not model_schema and migration_result.schema:
+        # Every migration table would be reported as orphaned. That is a
+        # configuration problem (wrong models path or base class), not drift.
+        raise ConfigError(
+            f"no model tables found for {where}, but the migrations create "
+            f"{len(migration_result.schema)}; check models.paths and models.base_classes"
+        )
     findings = compare_schemas(model_schema, migration_result.schema) + migration_result.findings
     findings = demote_explained_findings(findings, migration_result.taint)
     findings = apply_reliability(findings, feedback_store.db_path_for(repo_path))
