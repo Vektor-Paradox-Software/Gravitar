@@ -24,12 +24,14 @@ jobs:
   tests:
     permissions:
       contents: read # check out the tagged commit
-    uses: ./.github/workflows/test.yml
+    # Local reusable workflow from the same commit; the newer "$/" form is
+    # not used yet.
+    uses: ./.github/workflows/test.yml # zizmor: ignore[self-repository]
 
   security:
     permissions:
       contents: read # check out the tagged commit
-    uses: ./.github/workflows/security.yml
+    uses: ./.github/workflows/security.yml # zizmor: ignore[self-repository]
 
   build:
     needs: [tests, security]
