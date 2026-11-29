@@ -110,3 +110,63 @@ def test_annotated_assigned_create_table_creates_the_table(tmp_path: Path) -> No
     payload = run_check(tmp_path)
 
     assert payload["status"] == "clean", payload
+
+
+def _batch_loop_layout(root: Path, iterable: str, constants: str = "") -> None:
+    _models(root)
+    (root / "models" / "__init__.py").write_text(
+        "from sqlalchemy import Column, Integer, String\n"
+        "from sqlalchemy.orm import declarative_base\n"
+        "Base = declarative_base()\n"
+        "class Widget(Base):\n"
+        '    __tablename__ = "widgets"\n'
+        "    id = Column(Integer, primary_key=True)\n"
+        "    prep_seconds = Column(Integer, nullable=True)\n"
+        "    cook_seconds = Column(Integer, nullable=True)\n",
+        encoding="utf-8",
+    )
+    (root / "alembic.ini").write_text("[alembic]\nscript_location = alembic\n")
+    versions = root / "alembic" / "versions"
+    versions.mkdir(parents=True)
+    (versions / "0001.py").write_text(
+        "from alembic import op\nimport sqlalchemy as sa\n"
+        'revision = "0001"\ndown_revision = None\n'
+        "def upgrade() -> None:\n"
+        '    op.create_table("widgets", sa.Column("id", sa.Integer(), primary_key=True))\n'
+    )
+    (versions / "0002.py").write_text(
+        "from alembic import op\nimport sqlalchemy as sa\n"
+        f"{constants}"
+        'revision = "0002"\ndown_revision = "0001"\n'
+        "def upgrade() -> None:\n"
+        '    with op.batch_alter_table("widgets") as batch_op:\n'
+        f"        for field in {iterable}:\n"
+        "            batch_op.add_column(\n"
+        '                sa.Column(f"{field}_seconds", sa.Integer(), nullable=True)\n'
+        "            )\n"
+    )
+
+
+def test_loop_over_module_constant_in_batch_unrolls(tmp_path: Path) -> None:
+    """Mealie: a loop over a module-level tuple inside a batch block with
+    f-string column names. The loop unrolls and the columns are created."""
+    _batch_loop_layout(tmp_path, "FIELDS", constants='FIELDS = ("prep", "cook")\n')
+
+    payload = run_check(tmp_path)
+
+    assert payload["status"] == "clean", payload
+
+
+def test_unresolvable_loop_in_batch_demotes_to_review(tmp_path: Path) -> None:
+    """A loop Gravitar cannot unroll inside a batch block is scoped to the
+    batch table, so the findings it explains move to the review tier."""
+    _batch_loop_layout(tmp_path, "load_fields()")
+
+    payload = run_check(tmp_path)
+
+    errors = [
+        f for f in payload["findings"] if f["severity"] == "error" and f.get("kind") != "review"
+    ]
+    assert errors == [], payload
+    notes = [n for n in payload["notes"] if n["reason"] == "loop_not_literal"]
+    assert notes and notes[0]["tables"] == ["widgets"], payload

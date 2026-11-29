@@ -287,6 +287,7 @@ class _WalkContext:
     helpers: dict[str, ast.FunctionDef] = field(default_factory=dict)
     helper_stack: list[str] = field(default_factory=list)
     op_aliases: frozenset[str] = frozenset({"op"})
+    constants: dict[str, object] = field(default_factory=dict)
 
 
 def _collect_import_aliases(tree: ast.Module) -> tuple[frozenset[str], dict[str, str]]:
@@ -509,6 +510,7 @@ def _walk_upgrade(
         revision=revision,
         helpers=helpers,
         op_aliases=op_aliases,
+        constants=constants,
     )
     if upgrade_fn is None:
         return ctx
@@ -577,7 +579,7 @@ def _walk_for(stmt: ast.For, batch_table: str | None, ctx: _WalkContext) -> None
     loop", not one per op.
     """
     loop_var = stmt.target.id if isinstance(stmt.target, ast.Name) else None
-    literal_items = _loop_literal_items(stmt.iter)
+    literal_items = _loop_literal_items(stmt.iter, ctx.constants)
 
     if loop_var is not None and literal_items is not None:
         # Unroll: for each literal, rewrite the body and walk.
@@ -601,14 +603,32 @@ def _walk_for(stmt: ast.For, batch_table: str | None, ctx: _WalkContext) -> None
                 "loop_not_literal",
                 "for loop over a non-literal iterable; ops inside may not be fully resolved",
                 source,
-                tables=sorted(body_tables) if body_tables else None,
+                tables=_loop_note_tables(body_tables, batch_table),
             )
         )
 
 
-def _loop_literal_items(node: ast.expr) -> list[str] | None:
+def _loop_note_tables(body_tables: set[str], batch_table: str | None) -> list[str] | None:
+    """Tables a ``loop_not_literal`` note explains. Inside a
+    ``batch_alter_table`` block every op targets the batch table, so the note
+    is scoped to it even when the body names no table literally."""
+    tables = set(body_tables)
+    if batch_table is not None:
+        tables.add(batch_table)
+    return sorted(tables) if tables else None
+
+
+def _loop_literal_items(
+    node: ast.expr, constants: dict[str, object] | None = None
+) -> list[str] | None:
     """Return the list of literal string items if ``node`` is a Tuple or
-    List of ast.Constant strings; None otherwise."""
+    List of ast.Constant strings, or a module-level constant bound to a
+    tuple or list of strings; None otherwise."""
+    if isinstance(node, ast.Name) and constants and node.id in constants:
+        value = constants[node.id]
+        if isinstance(value, (tuple, list)) and all(isinstance(v, str) for v in value):
+            return list(value)
+        return None
     if not isinstance(node, (ast.Tuple, ast.List)):
         return None
     items: list[str] = []
@@ -631,6 +651,27 @@ def _rewrite_body(body: list[ast.stmt], var: str, literal: str) -> list[ast.stmt
             if node.id == var and isinstance(node.ctx, ast.Load):
                 return ast.copy_location(ast.Constant(value=literal), node)
             return node
+
+        def visit_JoinedStr(self, node: ast.JoinedStr) -> ast.expr:  # noqa: N802
+            # ``f"{field}_seconds"`` becomes ``"total_time_seconds"`` once
+            # ``field`` is a literal. Only plain substitutions fold; a format
+            # spec or conversion leaves the f-string as it was.
+            self.generic_visit(node)
+            parts: list[str] = []
+            for value in node.values:
+                if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                    parts.append(value.value)
+                elif (
+                    isinstance(value, ast.FormattedValue)
+                    and value.conversion == -1
+                    and value.format_spec is None
+                    and isinstance(value.value, ast.Constant)
+                    and isinstance(value.value.value, str)
+                ):
+                    parts.append(value.value.value)
+                else:
+                    return node
+            return ast.copy_location(ast.Constant(value="".join(parts)), node)
 
     rewriter = _Rewriter()
     out: list[ast.stmt] = []
