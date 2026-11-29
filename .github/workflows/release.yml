@@ -7,7 +7,7 @@ name: release
 # `pypi` environment.
 #
 # Order: full test suite and security checks, then build and verify the
-# artifacts, then publish. Publishing never starts if an earlier job fails.
+# artifacts, then publish. Publishing never starts unless all three succeeded.
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
@@ -86,7 +86,16 @@ jobs:
           retention-days: 30
 
   publish:
-    needs: build
+    # Publish only when every gate succeeded. GitHub already skips this job
+    # when a needed job fails, is cancelled or is skipped (an if: without a
+    # status function is evaluated as success() && ...). The explicit checks
+    # keep that true even if a later edit adds always() somewhere, and
+    # .github/scripts/check_release_graph.py fails CI if they are removed.
+    needs: [tests, security, build]
+    if: >-
+      needs.tests.result == 'success' &&
+      needs.security.result == 'success' &&
+      needs.build.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:

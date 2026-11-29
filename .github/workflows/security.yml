@@ -28,7 +28,7 @@ jobs:
         run: |
           python -m pip install \
             "bandit==1.9.4" "pip-audit==2.10.1" "zizmor==1.33.1" \
-            "actionlint-py==1.7.12.25" "build==1.6.1"
+            "actionlint-py==1.7.12.25" "build==1.6.1" "PyYAML==6.0.3"
 
       - name: Static analysis (bandit, medium and high)
         run: bandit -r src --severity-level medium
@@ -45,6 +45,9 @@ jobs:
 
       - name: Workflow syntax (actionlint)
         run: actionlint
+
+      - name: Release workflow gates (publish needs tests, security, build)
+        run: python .github/scripts/check_release_graph.py .
 
       - name: Secret patterns in tracked files
         run: python .github/scripts/scan_secrets.py
