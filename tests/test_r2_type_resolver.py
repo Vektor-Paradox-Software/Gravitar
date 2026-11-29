@@ -251,3 +251,23 @@ def test_alter_column_with_call_form_type_still_applies() -> None:
     op = _resolve_call(call)
 
     assert op.type == "varchar(200)"
+
+
+# --- Non-literal sizes are unknown, not unbounded ---
+
+
+def test_string_with_non_literal_length_is_unknown() -> None:
+    """``sa.String(length=MAX_LEN)`` with ``MAX_LEN`` imported from another
+    module used to read as bare ``varchar`` and mismatch ``varchar(500)``."""
+    assert normalize_ast_type(_parse("sa.String(length=MAX_LEN)")) == "unknown:String"
+    assert normalize_ast_type(_parse("sa.String(MAX_LEN)")) == "unknown:String"
+
+
+def test_numeric_with_non_literal_precision_is_unknown() -> None:
+    assert normalize_ast_type(_parse("sa.Numeric(P, 2)")) == "unknown:Numeric"
+
+
+def test_literal_sizes_still_resolve() -> None:
+    assert normalize_ast_type(_parse("sa.String(length=50)")) == "varchar(50)"
+    assert normalize_ast_type(_parse("sa.String()")) == "varchar"
+    assert normalize_ast_type(_parse("sa.Numeric(10, 2)")) == "numeric(10,2)"

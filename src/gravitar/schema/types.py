@@ -432,4 +432,33 @@ def normalize_ast_type(node: ast.expr, custom_types: dict[str, str] | None = Non
     if effective and type_name in effective:
         return effective[type_name]
     args, kwargs = _literal_call_args(node)
-    return _dispatch_name(_canonicalize_name(type_name), args, kwargs)
+    canonical = _canonicalize_name(type_name)
+    if _has_non_literal_size(canonical, node):
+        # ``sa.String(length=MAX_LEN)`` with ``MAX_LEN`` defined elsewhere:
+        # the size can't be read, so the type is unknown rather than an
+        # unbounded ``varchar`` that would then mismatch the model.
+        return f"unknown:{type_name}"
+    return _dispatch_name(canonical, args, kwargs)
+
+
+_SIZE_ARGS: dict[str, tuple[int, frozenset[str]]] = {
+    # canonical type -> (number of positional size args, size keyword names)
+    "String": (1, frozenset({"length"})),
+    "Numeric": (2, frozenset({"precision", "scale"})),
+}
+
+
+def _has_non_literal_size(canonical: str, node: ast.Call) -> bool:
+    spec = _SIZE_ARGS.get(canonical)
+    if spec is None:
+        return False
+    positional, keywords = spec
+    size_nodes = list(node.args[:positional]) + [
+        kw.value for kw in node.keywords if kw.arg in keywords
+    ]
+    for size in size_nodes:
+        try:
+            ast.literal_eval(size)
+        except ValueError:
+            return True
+    return False
