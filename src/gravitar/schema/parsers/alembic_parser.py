@@ -9,6 +9,7 @@ DSL-agnostic `Operation` (plain values, not `ast.expr`) at parse time, so
 from __future__ import annotations
 
 import ast
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -209,10 +210,12 @@ def _parse_error_revision(path: Path, exc: BaseException) -> Revision:
     """
     line = getattr(exc, "lineno", None)
     detail = _parse_error_detail(exc)
+    tables = _tables_named_in_unparsed_source(path)
     note = make_unresolved(
         "parse_error",
         detail,
         SourceLocation(file=str(path), line=line, revision_id=None),
+        tables=tables or None,
     )
     return Revision(
         revision=None,
@@ -221,6 +224,28 @@ def _parse_error_revision(path: Path, exc: BaseException) -> Revision:
         source_file=str(path),
         notes=[note],
     )
+
+
+_UNPARSED_TABLE_CALL = re.compile(
+    r"\b(?:create_table|drop_table|batch_alter_table|add_column|alter_column|drop_column)"
+    r"\(\s*[\"']([A-Za-z_][A-Za-z0-9_]*)[\"']"
+)
+
+
+def _tables_named_in_unparsed_source(path: Path) -> list[str]:
+    """Table names passed as string literals to table-level ``op`` calls in a
+    file that failed to parse.
+
+    The file's operations are unknown, so findings on these tables may be
+    explained by it; scoping the ``parse_error`` note to them demotes those
+    findings to review. If no table is named this way the note stays global,
+    which lowers confidence but demotes nothing.
+    """
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    return sorted(set(_UNPARSED_TABLE_CALL.findall(text)))
 
 
 def _parse_error_detail(exc: BaseException) -> str:

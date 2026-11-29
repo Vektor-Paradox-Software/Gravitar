@@ -170,3 +170,30 @@ def test_unresolvable_loop_in_batch_demotes_to_review(tmp_path: Path) -> None:
     assert errors == [], payload
     notes = [n for n in payload["notes"] if n["reason"] == "loop_not_literal"]
     assert notes and notes[0]["tables"] == ["widgets"], payload
+
+
+def test_unparseable_revision_demotes_findings_on_tables_it_names(tmp_path: Path) -> None:
+    """A revision with a syntax error is isolated. Tables it names in
+    ``op`` calls get review-tier findings, not error-tier ones, because the
+    broken file may be what creates them."""
+    _models(tmp_path)
+    (tmp_path / "alembic.ini").write_text("[alembic]\nscript_location = alembic\n")
+    versions = tmp_path / "alembic" / "versions"
+    versions.mkdir(parents=True)
+    (versions / "0001.py").write_text(
+        "from alembic import op\nimport sqlalchemy as sa\n"
+        'revision = "0001"\ndown_revision = None\n'
+        "def upgrade() -> None:\n"
+        '    op.create_table("widgets",\n'
+        '        sa.Column("id", sa.Integer(), primary_key=True)\n'
+        "    # missing closing paren\n"
+    )
+
+    payload = run_check(tmp_path)
+
+    errors = [
+        f for f in payload["findings"] if f["severity"] == "error" and f.get("kind") != "review"
+    ]
+    assert errors == [], payload
+    notes = [n for n in payload["notes"] if n["reason"] == "parse_error"]
+    assert notes and notes[0]["tables"] == ["widgets"], payload
