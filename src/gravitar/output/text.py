@@ -179,6 +179,29 @@ def format_text(
             blocks.append(_coverage_line(coverage))  # type: ignore[arg-type]
         return "\n\n".join(blocks) + "\n"
 
+    if not findings:
+        # Notes but no findings. A skipped migration file means the run is
+        # incomplete, not clean; otherwise nothing was found in the analyzed
+        # scope and the notes say what was only partly read.
+        skipped = coverage["revisions_skipped"] if coverage is not None else 0
+        if skipped:
+            message = (
+                f"gravitar: analysis incomplete — {skipped} migration file(s) could not be "
+                "read; no findings in the rest"
+            )
+            color = _YELLOW
+        else:
+            message = (
+                f"gravitar: no drift detected "
+                f"({tables_analyzed} tables, {columns_analyzed} columns analyzed)"
+            )
+            color = _GREEN
+        blocks = [_color(message, color, no_color)]
+        blocks.extend(_render_note(n, no_color) for n in notes)
+        if not quiet and has_coverage:
+            blocks.append(_coverage_line(coverage))  # type: ignore[arg-type]
+        return "\n\n".join(blocks) + "\n"
+
     baselined_count = sum(1 for f in findings if finding_id(f) in baselined_set)
     new_count = len(findings) - baselined_count
     if baseline_active:

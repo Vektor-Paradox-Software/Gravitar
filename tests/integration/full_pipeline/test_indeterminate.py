@@ -469,3 +469,29 @@ def test_config_error_exits_two_with_schema_v3_envelope(tmp_path: Path) -> None:
     assert payload["schema_version"] == 3
     assert payload["summary"]["indeterminate"] == 0
     assert rc == 2
+
+
+def test_text_output_for_unparseable_file_alone_says_incomplete(tmp_path: Path) -> None:
+    """Text, JSON and the exit code agree: a skipped file with no findings
+    is incomplete, never "drift detected" and never clean."""
+    _broken_file_layout(tmp_path)
+
+    rc, text = _check(tmp_path, fmt="text")
+
+    first_line = text.splitlines()[0]
+    assert first_line.startswith("gravitar: analysis incomplete"), text
+    assert "drift detected" not in text
+    assert "parse_error" in text  # the note is still shown
+    assert rc == EXIT_INCOMPLETE
+
+
+def test_text_output_with_notes_but_no_findings_is_not_drift(tmp_path: Path) -> None:
+    """An unreadable loop that explains nothing leaves no findings: the
+    header must not claim drift."""
+    _layout(tmp_path, model_columns="")
+
+    rc, text = _check(tmp_path, fmt="text")
+
+    assert text.splitlines()[0].startswith("gravitar: no drift detected"), text
+    assert "loop_not_literal" in text
+    assert rc == 0
