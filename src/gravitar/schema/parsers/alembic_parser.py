@@ -631,6 +631,11 @@ def _walk_upgrade(
     )
     if upgrade_fn is None:
         return ctx
+    # Functions defined inside upgrade() and called from it (closures over
+    # local state) are inlined the same way as module-level helpers.
+    for stmt in upgrade_fn.body:
+        if isinstance(stmt, ast.FunctionDef) and _uses_module_op(stmt):
+            ctx.helpers.setdefault(stmt.name, stmt)
 
     # Apply the constant-fold rewrite to the upgrade body (and in-flight
     # inlined helper bodies — see `_inline_helper`). Rewriting the body

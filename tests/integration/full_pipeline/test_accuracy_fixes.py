@@ -384,3 +384,24 @@ def test_helper_using_module_level_op_is_inlined(tmp_path: Path) -> None:
     payload = run_check(tmp_path)
 
     assert payload["status"] == "clean", payload
+
+
+def test_function_defined_inside_upgrade_is_inlined(tmp_path: Path) -> None:
+    _models(tmp_path)
+    (tmp_path / "alembic.ini").write_text("[alembic]\nscript_location = alembic\n")
+    versions = tmp_path / "alembic" / "versions"
+    versions.mkdir(parents=True)
+    (versions / "0001.py").write_text(
+        "from alembic import op\nimport sqlalchemy as sa\n"
+        'revision = "0001"\ndown_revision = None\n'
+        "def upgrade() -> None:\n"
+        "    def _create():\n"
+        '        op.create_table("widgets",\n'
+        '            sa.Column("id", sa.Integer(), primary_key=True),\n'
+        '            sa.Column("name", sa.String(length=50), nullable=False))\n'
+        "    _create()\n"
+    )
+
+    payload = run_check(tmp_path)
+
+    assert payload["status"] == "clean", payload
