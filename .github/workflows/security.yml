@@ -1,11 +1,13 @@
 name: security
 
-# Security checks that run with every pull request, on main, and before any
+# Security checks that run on pull requests into main, on main, and before any
 # release (release.yml calls this workflow). Read-only token, no secrets.
 on:
   push:
     branches: [main]
+  # Pull requests into main only.
   pull_request:
+    branches: [main]
   workflow_call:
 
 permissions:

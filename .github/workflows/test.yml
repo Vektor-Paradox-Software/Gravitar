@@ -2,7 +2,9 @@ name: test
 
 on:
   push:
+  # Pull requests into main only.
   pull_request:
+    branches: [main]
   # Called by release.yml so a release runs the same suite first.
   workflow_call:
 
