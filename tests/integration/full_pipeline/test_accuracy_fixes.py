@@ -436,3 +436,16 @@ def test_primary_key_constraint_columns_are_not_nullable(tmp_path: Path) -> None
     payload = run_check(tmp_path)
 
     assert payload["status"] == "clean", payload
+
+
+def test_parse_error_scope_ignores_column_names_on_batch_receivers() -> None:
+    """On a batch receiver the first argument is a column, not a table."""
+    from gravitar.schema.parsers.alembic_parser import _UNPARSED_TABLE_CALL
+
+    source = (
+        'with op.batch_alter_table("user") as batch_op:\n'
+        '    batch_op.drop_column("last_seen")\n'
+        'op.add_column("posts", sa.Column("x", sa.Integer()))\n'
+    )
+
+    assert sorted(set(_UNPARSED_TABLE_CALL.findall(source))) == ["posts", "user"]

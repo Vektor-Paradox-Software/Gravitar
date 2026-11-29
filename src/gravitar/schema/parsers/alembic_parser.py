@@ -228,7 +228,11 @@ def _parse_error_revision(path: Path, exc: BaseException) -> Revision:
 
 
 _UNPARSED_TABLE_CALL = re.compile(
-    r"\b(?:create_table|drop_table|batch_alter_table|add_column|alter_column|drop_column)"
+    # Table-level calls name the table first on any receiver. Column-level
+    # calls name the table first only on ``op`` (on a batch receiver the
+    # first argument is the column).
+    r"(?:\b(?:create_table|drop_table|batch_alter_table)"
+    r"|\bop\.(?:add_column|alter_column|drop_column))"
     r"\(\s*[\"']([A-Za-z_][A-Za-z0-9_]*)[\"']"
 )
 
