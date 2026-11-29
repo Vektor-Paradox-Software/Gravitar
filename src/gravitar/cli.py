@@ -44,7 +44,7 @@ from gravitar.schema.migrations import (
     build_migration_schema,
     parse_versions_dir,
 )
-from gravitar.schema.models import load_model_schema
+from gravitar.schema.models import load_model_schema, load_model_tablenames
 from gravitar.schema.types import custom_types_scope
 
 
@@ -118,7 +118,8 @@ def _analyze_tree(
     else:
         assert tree.versions_dir is not None
         model_schema = load_model_schema(tree.model_paths, tree.base_classes)
-        revisions = parse_versions_dir(tree.versions_dir)
+        tablenames = load_model_tablenames(tree.model_paths, tree.base_classes)
+        revisions = parse_versions_dir(tree.versions_dir, tablenames)
         where = str(tree.versions_dir)
 
     if not revisions:
@@ -455,7 +456,10 @@ def _analyze_for_feedback(repo_path: Path) -> list[DriftFinding]:
                 else:
                     assert tree.versions_dir is not None
                     model_schema = load_model_schema(tree.model_paths, tree.base_classes)
-                    revisions = parse_versions_dir(tree.versions_dir)
+                    revisions = parse_versions_dir(
+                        tree.versions_dir,
+                        load_model_tablenames(tree.model_paths, tree.base_classes),
+                    )
                 migration_schema, chain_findings = build_migration_schema(revisions)
                 combined.extend(compare_schemas(model_schema, migration_schema) + chain_findings)
     finally:

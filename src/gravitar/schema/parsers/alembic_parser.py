@@ -60,7 +60,7 @@ def _parse_down_revision(value: ast.expr) -> DownRevision | object:
 _UNREADABLE: object = object()
 
 
-def parse_revision_file(path: Path) -> Revision:
+def parse_revision_file(path: Path, model_tablenames: dict[str, str] | None = None) -> Revision:
     """Extract revision, down_revision, and op.* calls from an Alembic migration.
 
     Only calls inside upgrade() are collected: the migration schema builder
@@ -71,6 +71,10 @@ def parse_revision_file(path: Path) -> Revision:
     revision identifiers (Alembic ≥1.11's default template uses `revision:
     str = "..."`). A file with `down_revision` but an unreadable `revision`
     yields a note, never a silent drop.
+
+    ``model_tablenames`` maps a model class (``"pkg.module.ClassName"``) to
+    its table name, so ``op.create_table(ClassName.__tablename__, ...)``
+    resolves to the table it names. See :func:`_collect_tablename_refs`.
     """
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
 
@@ -111,7 +115,9 @@ def parse_revision_file(path: Path) -> Revision:
     # its own imports.
     _, type_aliases = _collect_import_aliases(tree)
     with type_import_aliases_scope(type_aliases):
-        walk_ctx = _walk_upgrade(tree, source_file=str(path), revision=revision)
+        walk_ctx = _walk_upgrade(
+            tree, source_file=str(path), revision=revision, model_tablenames=model_tablenames
+        )
     operations = walk_ctx.operations
 
     # R9: a file with `down_revision` but unreadable `revision` yields a
@@ -162,7 +168,9 @@ def parse_revision_file(path: Path) -> Revision:
     )
 
 
-def parse_versions_dir(versions_dir: Path) -> list[Revision]:
+def parse_versions_dir(
+    versions_dir: Path, model_tablenames: dict[str, str] | None = None
+) -> list[Revision]:
     """Parse every migration file in an Alembic versions/ directory.
 
     SPEC-16 amendment R11: a `SyntaxError` or any other parse failure for one
@@ -185,7 +193,7 @@ def parse_versions_dir(versions_dir: Path) -> list[Revision]:
         if path.name == "__init__.py":
             continue
         try:
-            revisions.append(parse_revision_file(path))
+            revisions.append(parse_revision_file(path, model_tablenames))
         except SyntaxError as e:
             revisions.append(_parse_error_revision(path, e))
         except Exception as e:  # noqa: BLE001 — per-file isolation is the whole point
@@ -376,6 +384,36 @@ def _collect_module_helpers(tree: ast.Module) -> dict[str, ast.FunctionDef]:
     return helpers
 
 
+def _collect_tablename_refs(tree: ast.Module, model_tablenames: dict[str, str]) -> dict[str, str]:
+    """Map local names bound by ``from M import C [as A]`` to the table name
+    of model class ``M.C``.
+
+    Exact ``module.ClassName`` matches win. When the import path differs from
+    the class's defining module (a re-export), fall back to the class name, but
+    only if exactly one model class has that name. Anything else stays
+    unresolved, as before.
+    """
+    if not model_tablenames:
+        return {}
+    by_short: dict[str, set[str]] = {}
+    for qualified, table in model_tablenames.items():
+        by_short.setdefault(qualified.rsplit(".", 1)[-1], set()).add(table)
+    refs: dict[str, str] = {}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ImportFrom) or node.module is None or node.level:
+            continue
+        for alias in node.names:
+            local = alias.asname or alias.name
+            exact = model_tablenames.get(f"{node.module}.{alias.name}")
+            if exact is not None:
+                refs[local] = exact
+                continue
+            candidates = by_short.get(alias.name, set())
+            if len(candidates) == 1:
+                refs[local] = next(iter(candidates))
+    return refs
+
+
 class _ConstFoldRewriter(ast.NodeTransformer):
     """SPEC-16 R4 (full) constant folding rewriter. Substitutes bare
     ``ast.Name(id=NAME)`` references with the corresponding literal
@@ -388,8 +426,24 @@ class _ConstFoldRewriter(ast.NodeTransformer):
     and lose the scope note. The loop pass handles that integration.
     """
 
-    def __init__(self, constants: dict[str, object]) -> None:
+    def __init__(
+        self, constants: dict[str, object], tablename_refs: dict[str, str] | None = None
+    ) -> None:
         self._constants = constants
+        self._tablename_refs = tablename_refs or {}
+
+    def visit_Attribute(self, node: ast.Attribute) -> ast.expr:  # noqa: N802
+        """``ClassName.__tablename__`` for an imported model class folds to
+        the model's table name."""
+        if (
+            node.attr == "__tablename__"
+            and isinstance(node.ctx, ast.Load)
+            and isinstance(node.value, ast.Name)
+            and node.value.id in self._tablename_refs
+        ):
+            return ast.copy_location(ast.Constant(value=self._tablename_refs[node.value.id]), node)
+        self.generic_visit(node)
+        return node
 
     def visit_Name(self, node: ast.Name) -> ast.expr:  # noqa: N802
         if not isinstance(node.ctx, ast.Load):
@@ -402,7 +456,12 @@ class _ConstFoldRewriter(ast.NodeTransformer):
         return node
 
 
-def _walk_upgrade(tree: ast.Module, source_file: str, revision: str | None) -> _WalkContext:
+def _walk_upgrade(
+    tree: ast.Module,
+    source_file: str,
+    revision: str | None,
+    model_tablenames: dict[str, str] | None = None,
+) -> _WalkContext:
     """SPEC-16 Amendment R1 (batch_alter_table) + SPEC-16 v1.0 §9.1.
 
     Walks the ``upgrade()`` function body statement-by-statement so that
@@ -459,8 +518,9 @@ def _walk_upgrade(tree: ast.Module, source_file: str, revision: str | None) -> _
     # once up front means every downstream helper sees the folded names,
     # including the loop-unroll and type-resolution passes.
     body = upgrade_fn.body
-    if constants:
-        rewriter = _ConstFoldRewriter(constants)
+    tablename_refs = _collect_tablename_refs(tree, model_tablenames or {})
+    if constants or tablename_refs:
+        rewriter = _ConstFoldRewriter(constants, tablename_refs)
         body = [rewriter.visit(stmt) for stmt in body]
         for stmt in body:
             ast.fix_missing_locations(stmt)

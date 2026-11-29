@@ -1,0 +1,88 @@
+"""Accuracy fixes from the 2026-11 validation against PostgreSQL ground truth.
+
+Each test reproduces one false-error pattern seen on a real project and pins
+the corrected behavior end to end.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from pipeline_helpers import run_check
+
+
+def _models(root: Path) -> None:
+    (root / "models").mkdir(parents=True, exist_ok=True)
+    (root / "models" / "__init__.py").write_text(
+        "from sqlalchemy import Column, Integer, String\n"
+        "from sqlalchemy.orm import declarative_base\n"
+        "Base = declarative_base()\n"
+        "class Widget(Base):\n"
+        '    __tablename__ = "widgets"\n'
+        "    id = Column(Integer, primary_key=True)\n"
+        "    name = Column(String(50), nullable=False)\n",
+        encoding="utf-8",
+    )
+
+
+def _layout(root: Path, upgrade_body: str, imports: str = "") -> None:
+    _models(root)
+    (root / "alembic.ini").write_text("[alembic]\nscript_location = alembic\n")
+    versions = root / "alembic" / "versions"
+    versions.mkdir(parents=True)
+    (versions / "0001.py").write_text(
+        '"""0001"""\n\n'
+        "from alembic import op\n"
+        "import sqlalchemy as sa\n"
+        f"{imports}\n"
+        'revision = "0001"\n'
+        "down_revision = None\n\n"
+        "def upgrade() -> None:\n"
+        f"{upgrade_body}"
+    )
+
+
+_COLUMNS = (
+    '        sa.Column("id", sa.Integer(), primary_key=True),\n'
+    '        sa.Column("name", sa.String(length=50), nullable=False),\n'
+    "    )\n"
+)
+
+
+def test_model_tablename_reference_resolves(tmp_path: Path) -> None:
+    """MLflow: ``op.create_table(SqlModel.__tablename__, ...)`` names the
+    table through the model class. It must resolve to ``widgets``."""
+    _layout(
+        tmp_path,
+        "    op.create_table(Widget.__tablename__,\n" + _COLUMNS,
+        imports="from models import Widget\n",
+    )
+
+    payload = run_check(tmp_path)
+
+    assert payload["status"] == "clean", payload
+
+
+def test_model_tablename_reference_with_alias(tmp_path: Path) -> None:
+    _layout(
+        tmp_path,
+        "    op.create_table(W.__tablename__,\n" + _COLUMNS,
+        imports="from models import Widget as W\n",
+    )
+
+    payload = run_check(tmp_path)
+
+    assert payload["status"] == "clean", payload
+
+
+def test_unknown_class_tablename_stays_unresolved(tmp_path: Path) -> None:
+    """A class that is not a model must not be guessed."""
+    _layout(
+        tmp_path,
+        "    op.create_table(Other.__tablename__,\n" + _COLUMNS,
+        imports="from elsewhere import Other\n",
+    )
+
+    payload = run_check(tmp_path)
+
+    assert payload["status"] != "clean", payload

@@ -90,9 +90,7 @@ def test_nested_ini_with_repo_root_relative_script_location(tmp_path: Path) -> N
     (mig / "versions").mkdir(parents=True)
     (mig / "alembic.ini").write_text("[alembic]\nscript_location = pkg/db_migrations\n")
     (mig / "versions" / "0001.py").write_text(_revision("0001"))
-    (tmp_path / ".gravitar.yml").write_text(
-        "alembic:\n  config: 'pkg/db_migrations/alembic.ini'\n"
-    )
+    (tmp_path / ".gravitar.yml").write_text("alembic:\n  config: 'pkg/db_migrations/alembic.ini'\n")
 
     result = CliRunner().invoke(main, ["check", str(tmp_path), "--no-color"])
 

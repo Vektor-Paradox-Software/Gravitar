@@ -102,3 +102,33 @@ def _table_source_locations(base: type) -> dict[str, tuple[str, int | None]]:
         if source_file is not None:
             locations[table.name] = (source_file, line)
     return locations
+
+
+def load_model_tablenames(
+    package_paths: list[str], base_classes: list[str] | None = None
+) -> dict[str, str]:
+    """Map each mapped model class (``"module.ClassName"``) to its table name.
+
+    Lets the migration parser resolve ``ClassName.__tablename__`` references.
+    Uses the same base discovery as :func:`load_model_schema`; the packages are
+    already imported by then, so this does not import anything new.
+    """
+    names: dict[str, str] = {}
+    for package_path in package_paths:
+        try:
+            module = importlib.import_module(package_path)
+        except ImportError:
+            continue
+        for name in dir(module):
+            if base_classes is not None and name not in base_classes:
+                continue
+            obj = getattr(module, name)
+            if not _is_declarative_base(obj):
+                continue
+            registry: Registry = obj.registry
+            for mapper in registry.mappers:
+                table = mapper.local_table
+                if isinstance(table, SATable):
+                    cls = mapper.class_
+                    names[f"{cls.__module__}.{cls.__qualname__}"] = table.name
+    return names
