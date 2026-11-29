@@ -360,3 +360,27 @@ def test_expression_helpers_are_inlined(tmp_path: Path) -> None:
     payload = run_check(tmp_path)
 
     assert payload["status"] == "clean", payload
+
+
+def test_helper_using_module_level_op_is_inlined(tmp_path: Path) -> None:
+    """MLflow: ``upgrade()`` calls ``_add_columns()``, which uses the
+    module-level ``op`` instead of taking it as a parameter. Its ops count."""
+    _models(tmp_path)
+    (tmp_path / "alembic.ini").write_text("[alembic]\nscript_location = alembic\n")
+    versions = tmp_path / "alembic" / "versions"
+    versions.mkdir(parents=True)
+    (versions / "0001.py").write_text(
+        "from alembic import op\nimport sqlalchemy as sa\n"
+        'revision = "0001"\ndown_revision = None\n'
+        "def _create(table):\n"
+        "    op.create_table(table, sa.Column('id', sa.Integer(), primary_key=True))\n"
+        "def _add_columns():\n"
+        '    op.add_column("widgets", sa.Column("name", sa.String(length=50), nullable=False))\n'
+        "def upgrade() -> None:\n"
+        '    _create("widgets")\n'
+        "    _add_columns()\n"
+    )
+
+    payload = run_check(tmp_path)
+
+    assert payload["status"] == "clean", payload

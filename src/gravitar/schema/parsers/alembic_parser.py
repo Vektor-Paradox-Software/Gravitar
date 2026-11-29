@@ -399,15 +399,34 @@ def _collect_module_helpers(tree: ast.Module) -> dict[str, ast.FunctionDef]:
     for stmt in tree.body:
         if not isinstance(stmt, ast.FunctionDef):
             continue
-        if stmt.name == "upgrade":
+        if stmt.name in {"upgrade", "downgrade"}:
             continue
         args = stmt.args
-        if not args.args:
-            continue
-        if args.args[0].arg != "op":
-            continue
-        helpers[stmt.name] = stmt
+        if args.args and args.args[0].arg == "op":
+            helpers[stmt.name] = stmt
+        elif _uses_module_op(stmt):
+            # ``def _add_columns(): op.add_column(...)``: the helper uses the
+            # module-level ``op`` instead of taking it as a parameter. Calls
+            # to it pass no ``op``, so without inlining its ops were dropped.
+            helpers[stmt.name] = stmt
     return helpers
+
+
+def _uses_module_op(fn: ast.FunctionDef) -> bool:
+    """True if the function body calls a method on the module-level ``op``
+    and does not rebind ``op`` locally."""
+    params = {a.arg for a in [*fn.args.posonlyargs, *fn.args.args, *fn.args.kwonlyargs]}
+    if "op" in params:
+        return False
+    for node in ast.walk(fn):
+        if (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id == "op"
+            and isinstance(node.value.ctx, ast.Load)
+        ):
+            return True
+    return False
 
 
 def _collect_tablename_refs(tree: ast.Module, model_tablenames: dict[str, str]) -> dict[str, str]:
@@ -817,11 +836,16 @@ def _inline_helper(
         return False
 
     formal_params = [arg.arg for arg in helper.args.args]
-    # First param is ``op`` by convention — the caller passes its own ``op``
-    # at the same position. Skip both when matching actuals to formals.
     bindings: dict[str, object] = {}
-    pos_params = formal_params[1:]
-    pos_actuals = call.args[1:] if call.args else []
+    if formal_params and formal_params[0] == "op":
+        # First param is ``op`` by convention — the caller passes its own
+        # ``op`` at the same position. Skip both when matching actuals.
+        pos_params = formal_params[1:]
+        pos_actuals = call.args[1:] if call.args else []
+    else:
+        # Helper that uses the module-level ``op``: every param is ordinary.
+        pos_params = formal_params
+        pos_actuals = list(call.args)
     for formal, actual in zip(pos_params, pos_actuals, strict=False):
         try:
             bindings[formal] = ast.literal_eval(actual)
