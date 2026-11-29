@@ -553,6 +553,10 @@ def _walk_statements(body: list[ast.stmt], batch_table: str | None, ctx: _WalkCo
                 ctx.conditional_depth -= 1
         elif isinstance(stmt, ast.For):
             _walk_for(stmt, batch_table, ctx)
+        elif (assigned := _assigned_op_call(stmt, ctx.op_aliases)) is not None:
+            # ``t = op.create_table(...)`` (keeps the Table for a later
+            # bulk_insert) creates the table exactly like the bare call.
+            _resolve_call_expr(assigned, batch_table, ctx)
         else:
             for expr in _call_exprs(stmt):
                 _resolve_call_expr(expr, batch_table, ctx)
@@ -809,6 +813,30 @@ def _batch_alter_table_call(
         and func.attr == "batch_alter_table"
     ):
         return expr
+    return None
+
+
+def _assigned_op_call(stmt: ast.stmt, op_aliases: frozenset[str]) -> ast.Call | None:
+    """The ``op.<method>(...)`` call on the right of ``name = op.<method>(...)``.
+
+    Only calls whose receiver is Alembic's ``op`` qualify, so ordinary
+    assignments (``conn = op.get_bind()`` is inert either way, ``x = f()``
+    is not an op) keep their current handling.
+    """
+    value: ast.expr | None = None
+    if isinstance(stmt, ast.Assign):
+        value = stmt.value
+    elif isinstance(stmt, ast.AnnAssign):
+        value = stmt.value
+    if not isinstance(value, ast.Call):
+        return None
+    func = value.func
+    if (
+        isinstance(func, ast.Attribute)
+        and isinstance(func.value, ast.Name)
+        and func.value.id in op_aliases
+    ):
+        return value
     return None
 
 

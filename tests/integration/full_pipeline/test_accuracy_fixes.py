@@ -86,3 +86,27 @@ def test_unknown_class_tablename_stays_unresolved(tmp_path: Path) -> None:
     payload = run_check(tmp_path)
 
     assert payload["status"] != "clean", payload
+
+
+def test_assigned_create_table_creates_the_table(tmp_path: Path) -> None:
+    """Mealie: ``t = op.create_table(...)`` keeps the Table for a later
+    ``op.bulk_insert``. It still creates the table."""
+    _layout(
+        tmp_path,
+        '    t = op.create_table("widgets",\n' + _COLUMNS + "    op.bulk_insert(t, [])\n",
+    )
+
+    payload = run_check(tmp_path)
+
+    assert payload["status"] == "clean", payload
+
+
+def test_annotated_assigned_create_table_creates_the_table(tmp_path: Path) -> None:
+    _layout(
+        tmp_path,
+        '    t: sa.Table = op.create_table("widgets",\n' + _COLUMNS,
+    )
+
+    payload = run_check(tmp_path)
+
+    assert payload["status"] == "clean", payload
