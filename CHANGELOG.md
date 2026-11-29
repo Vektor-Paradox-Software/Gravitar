@@ -19,8 +19,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning:
   root now resolves the way Alembic resolves it.
 - A `String` or `Numeric` size that is not a literal is reported as an unknown
   type instead of an unsized type that then mismatches the model.
-- A migration file that cannot be parsed now moves findings on the tables it
-  names to the review tier instead of failing CI on them.
+- An `sa.Enum(...)` whose members are not string literals (`Enum(*VALUES)`,
+  `Enum(MyEnum)`) is reported as an unknown type instead of an empty enum
+  that then mismatches the model at full confidence.
 - Notes and findings from inlined helper code point at the helper's own lines.
 
 ### Added
@@ -32,6 +33,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning:
 - A run that finds no model tables while the migrations create tables now
   exits with a configuration error (exit `2`) instead of reporting every
   migration table as drift.
+- A migration file that cannot be parsed is still skipped without stopping the
+  run, but the run now exits `11` (incomplete) instead of `0` when no other
+  drift is found. The README previously described this case as exit `3`.
+- A note for a loop Gravitar cannot unroll no longer moves findings on the
+  loop's table to the review tier. Those findings stay at their own severity.
 
 ### Documentation
 - README, GitHub Actions guide, and package metadata now describe Gravitar as

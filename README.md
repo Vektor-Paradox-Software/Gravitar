@@ -272,9 +272,13 @@ CI systems depend on these, so they're a stable contract:
 | `0`  | No drift found (or every finding is baselined) |
 | `1`  | Drift found (at least one error-tier *new* finding) |
 | `2`  | Configuration error (missing `alembic.ini`, unparseable `.gravitar.yml`, no default models package found) |
-| `3`  | Analysis error (migration files unparseable, a configured models package fails to import or raises on import). Distinct from drift: Gravitar couldn't complete the check |
+| `3`  | Analysis error (a configured models package fails to import or raises on import). Distinct from drift: Gravitar couldn't complete the check |
 | `10` | Warnings only, with `--warnings-as-nonzero` set (default exit is `0` if only warnings are present) |
-| `11` | Incomplete coverage, with `--strict-coverage` set — opt-in gate for CI pipelines that want `0` to mean "every revision fully resolved" |
+| `11` | Incomplete. A migration file could not be parsed and was skipped (always, when no error-tier drift was found), or, with `--strict-coverage` set, any revision was not fully resolved |
+
+A migration file that cannot be parsed does not stop the run: the other files are
+still analyzed, the file is listed as skipped in the coverage line, and the run
+exits `1` if it found drift, otherwise `11`. It never exits `0`.
 
 ## Documentation
 
