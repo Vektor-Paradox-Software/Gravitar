@@ -143,6 +143,9 @@ gravitar check --format sarif     # SARIF 2.1.0 for GitHub Code Scanning
 gravitar check --format github    # GitHub Actions ::error / ::warning / ::notice
 ```
 
+The JSON envelope is at `schema_version` 3 since 0.2.0. If you parse JSON from
+0.1.x, see [docs/schema-migration.md](docs/schema-migration.md).
+
 The SARIF output is a drop-in for `gh api repos/O/R/code-scanning/sarifs`
 uploads: category rules, per-finding confidence as `rank`, demoted findings
 tagged as `kind: review`, indeterminate findings as `kind: open`. The `github` format emits one workflow command per
