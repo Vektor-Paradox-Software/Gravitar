@@ -10,7 +10,7 @@ The pre-R2-full subset already covered a hand-picked matrix in
 ``test_r2_type_resolver.py``; this file uses Hypothesis to generate
 *combinations* — alias names, args, kwargs, passthrough chains —
 across every type at once, which is where cross-DSL skew historically
-hid (readiness doc D3/D4).
+hid.
 
 The generators are deliberately narrow: they only produce shapes
 ``normalize_type`` can actually resolve on a live instance. A fuzzer

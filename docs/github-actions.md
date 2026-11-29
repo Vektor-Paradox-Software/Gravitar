@@ -1,7 +1,7 @@
 # GitHub Actions integration
 
-This is the copy-paste path to running Gravitar as a required check on every pull
-request. It should work verbatim in any repository that already has SQLAlchemy
+This is the copy-paste path to running Gravitar on every pull request. It should
+work verbatim in any repository that already has SQLAlchemy
 models at a conventional package path (`models/` or `app/models/`) and an
 Alembic migration history discoverable from an `alembic.ini`. If your layout
 differs, use a `.gravitar.yml` — see [configuration.md](configuration.md).
@@ -15,24 +15,32 @@ content (also available as a standalone file at
 ```yaml
 name: schema drift check
 
+# Use `pull_request`, not `pull_request_target`. Gravitar imports your models
+# package, which runs that code. Under `pull_request`, GitHub runs fork PRs
+# with a read-only token and no secrets. See docs/github-actions.md.
 on:
   pull_request:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   gravitar:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
 
       # Gravitar imports your models package directly (to read SQLAlchemy's
-      # metadata), so your project's own dependencies must be installed too —
+      # metadata), so your project's own dependencies must be installed too,
       # not just Gravitar itself.
       - name: Install project dependencies
         run: pip install -r requirements.txt
@@ -63,16 +71,36 @@ Push the workflow file and open a PR. The `gravitar` check will run automaticall
 On a clean repository it exits `0` and the check passes; if the PR introduces
 drift, it exits `1` with the specific findings printed in the job log.
 
-## 4. Make it a required status check (recommended)
+## 4. Optional: make it a required status check
 
-Without this step, Gravitar runs and reports but doesn't block anything. To make
-it a real gate:
+Gravitar is an early release and can report findings that are not real drift
+(see the README's Known limitations). Run it in report-only mode first and
+review what it finds on your repository. If its results are reliable there and
+you want it to block merges:
 
 1. Go to **Settings → Branches** in your GitHub repository.
 2. Add (or edit) a branch protection rule for your default branch.
 3. Under **Require status checks to pass before merging**, add the `gravitar` job.
 
-Now a PR that introduces schema drift cannot be merged until it's fixed.
+A PR that fails the check then cannot be merged until the finding is fixed,
+baselined, or excluded.
+
+## Security: Gravitar runs your model code
+
+To read SQLAlchemy metadata, Gravitar imports your models package (and, for
+Django, your app's models and migration files). Importing a module runs its
+top-level code. Treat `gravitar check` like your test suite: it executes code
+from the checkout it analyzes.
+
+- Trigger the workflow with `pull_request`. For pull requests from forks,
+  GitHub then runs the job with a read-only token and without repository
+  secrets.
+- Do not run Gravitar under `pull_request_target` or `workflow_run` on code
+  from a pull request. Those triggers can expose secrets and a write-scoped
+  token to that code.
+- Keep `permissions: contents: read` unless a later step needs more.
+- Only pass `--live-db-url` in jobs that never run untrusted pull request
+  code, and use a read-only database role (see the README).
 
 ## Useful flags for CI
 
@@ -92,6 +120,9 @@ be explicit about it.
 - **Exit code 2, "could not import either of ('models', 'app.models')"** — your
   models package has a different name or location. Run `gravitar init` locally
   and set `models.paths` in the generated `.gravitar.yml`.
+- **Exit code 3, "cannot import models package":** a package named in
+  `models.paths` failed to import, usually because one of your project's own
+  dependencies is not installed in the job.
 - **Exit code 2, "alembic.ini not found"** — same idea, but for the Alembic side;
   set `alembic.config` or `alembic.script_location`.
 - **Exit code 3** — Gravitar couldn't complete the analysis (an unparseable

@@ -5,11 +5,23 @@ build-backend = "hatchling.build"
 [project]
 name = "gravitar"
 version = "0.1.0"
-description = "Schema drift detector for SQLAlchemy models and Alembic migrations."
+description = "Early-stage schema drift detector for SQLAlchemy models and Alembic migrations."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"
 authors = [{ name = "Chad Neipling" }]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Database",
+    "Topic :: Software Development :: Quality Assurance",
+]
 dependencies = [
     "sqlalchemy>=2.0",
     "alembic>=1.13",
@@ -43,6 +55,27 @@ dev = [
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/gravitar"]
+
+# The source distribution lists exactly what it ships, so local build
+# environments and other untracked files in the build directory are never
+# packaged.
+[tool.hatch.build.targets.sdist]
+only-include = [
+    "src/gravitar",
+    "tests",
+    "docs",
+    "examples",
+    "benchmarks",
+    "scripts",
+    ".gravitar.yml.example",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "SECURITY.md",
+    "CONTRIBUTING.md",
+    "pyproject.toml",
+]
+exclude = ["__pycache__", "*.py[cod]"]
 
 [tool.ruff]
 line-length = 100

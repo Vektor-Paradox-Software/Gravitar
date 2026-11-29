@@ -35,7 +35,7 @@ _DEFAULT_CHECKS: dict[str, bool] = {
 # as Flask-Migrate ship no alembic.ini, so users point directly at the versions
 # directory. ``trees:`` is R10's ProjectUnit multi-tree key. ``types:`` is
 # SPEC-16 R13 (full): project-local custom type → canonical type map so unmapped
-# column types stop reading as type_mismatch (readiness D4: Airflow's `TIMESTAMP`
+# column types stop reading as type_mismatch (for example Airflow's `TIMESTAMP`
 # wrappers, MLflow's `JsonBlob`).
 _KNOWN_KEYS: dict[str, set[str]] = {
     "models": {"paths", "base_classes"},
@@ -60,7 +60,7 @@ class TreeConfig:
     package (or Django app), one versions directory. Repos such as CTFd
     (core plus plugins), Nautobot (core plus apps), and large monorepos
     ship multiple of these per checkout; R10 analyzes each and aggregates
-    the output. Readiness doc D4.
+    the output.
     """
 
     dsl: str  # "alembic" | "django"
@@ -335,7 +335,7 @@ def _discover_versions_dir(
     support for ``%(here)s`` interpolation and non-root ``alembic.ini``.
 
     - ``%(here)s`` expands to the directory containing the ``alembic.ini``
-      file (readiness doc S6: default ``alembic init`` output on 1.20 uses
+      file (the default ``alembic init`` output on 1.20 uses
       ``script_location = %(here)s/alembic`` which pre-R10 crashed the run).
     - A path that resolves outside the repo but exists is accepted (user may
       have the ini pointing to a sibling package); the versions dir is still

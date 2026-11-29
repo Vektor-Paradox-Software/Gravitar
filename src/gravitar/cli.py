@@ -228,7 +228,7 @@ def _load_django(app_path: str) -> tuple[Schema, Path, str]:
     is_flag=True,
     default=False,
     help=(
-        "SPEC-16 R7: exit 11 (incomplete) if any revision wasn't fully resolved. "
+        "Exit 11 (incomplete) if any revision wasn't fully resolved. "
         "Off by default; opt-in for CI pipelines that want certainty."
     ),
 )
@@ -237,7 +237,7 @@ def _load_django(app_path: str) -> tuple[Schema, Path, str]:
     is_flag=True,
     default=False,
     help=(
-        "SPEC-16 R14: when a baseline is active, show baselined findings in "
+        "When a baseline is active, show baselined findings in "
         "addition to new ones (default hides baselined). Exit code still "
         "only reflects new drift."
     ),
@@ -247,7 +247,7 @@ def _load_django(app_path: str) -> tuple[Schema, Path, str]:
     is_flag=True,
     default=False,
     help=(
-        "SPEC-16 R14: ignore .gravitar/baseline.json for this run — every "
+        "Ignore .gravitar/baseline.json for this run; every "
         "finding counts as new. Useful for ad-hoc runs that shouldn't "
         "ratchet against a stored baseline."
     ),
@@ -546,7 +546,7 @@ def feedback_stats_cmd(path: Path) -> None:
 
 @main.group("baseline")
 def baseline_group() -> None:
-    """SPEC-16 R14 (remainder): manage the baseline/ratchet file. The baseline
+    """Manage the baseline/ratchet file. The baseline
     records which drift findings are known as of a point in time so later
     runs can distinguish new drift from pre-existing drift."""
 

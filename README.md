@@ -1,9 +1,14 @@
 # Gravitar
 
-Gravitar is a command-line tool and GitHub Actions integration that catches **schema
-drift** before it reaches production: the class of bug where your SQLAlchemy models
-say one thing about your database schema and your Alembic migration history says
-another.
+Gravitar is an early-stage command-line tool for detecting **schema drift**: the
+class of bug where your SQLAlchemy models say one thing about your database schema
+and your Alembic migration history says another.
+
+> **Status: early release (0.1.x).** Gravitar is not yet validated as a blocking
+> merge gate. On real-world projects it can report findings that are not real
+> drift and can miss drift it does not yet understand (see
+> [Known limitations](#known-limitations)). Start by running it in report-only
+> mode and reviewing its findings before you make it a required check.
 
 It's easy to introduce this kind of bug without noticing. Someone adds a column to a
 model and forgets the migration. Someone hand-edits a migration and the type doesn't
@@ -13,13 +18,16 @@ syntactically fine, and the tests probably don't touch it — but the two system
 quietly disagreed about your schema, and the failure shows up as a runtime error
 against a real database.
 
-Gravitar checks for that disagreement statically, with no database connection and no
-LLM calls, and is designed to run as a required check on every pull request.
+Gravitar checks for that disagreement without connecting to a database and without
+LLM calls, and runs in CI on pull requests. It
+reads Alembic migration files as source code and does not execute them. To read
+your models, it imports your models package, so it runs inside your project's
+Python environment (see [Security](#security)).
 
 ## What it checks
 
 Given a repository with SQLAlchemy declarative models and an Alembic migration
-history, `gravitar check` detects:
+history, `gravitar check` looks for:
 
 - **Missing table** — a model declares a table no migration creates
 - **Missing column** — a model declares a column no migration adds
@@ -39,12 +47,44 @@ fully confident; shown and tracked but doesn't fail CI).
 
 ## What it deliberately doesn't do
 
-No live database connection, no auto-fix, no LLM calls, no database other than
-PostgreSQL. These are v1 scope boundaries, not oversights. SQLAlchemy +
+No required database connection (the optional `--live-db-url` check is read-only
+and off by default), no auto-fix, no LLM calls, no database other than PostgreSQL. These are v1 scope boundaries, not oversights. SQLAlchemy +
 Alembic is the primary, fully-featured path; Django is supported on a
 deliberately bounded subset (see [docs/configuration.md](docs/configuration.md)'s
 `django` section) as a proof that the underlying comparator generalizes beyond
 one ORM, not as a second production-grade integration.
+
+## Known limitations
+
+Gravitar 0.1.0 is an early release. Know these limits before relying on it as a
+merge gate:
+
+- **What is compared.** Tables, columns, column types, nullability, and the
+  migration revision chain. Indexes, foreign keys, unique and check
+  constraints, server defaults, comments, views, triggers, and database-level
+  enums are not compared, so drift in those objects is not reported.
+- **Databases and ORMs.** PostgreSQL type semantics only. SQLAlchemy 2.0 or
+  later. SQLModel models are not yet recognized: such a run reports
+  `0 tables` analyzed, and its findings should not be trusted.
+- **Schemas created outside migrations.** If your project creates its base
+  tables with `metadata.create_all()` and only later changes go through
+  Alembic, Gravitar reports those base tables and columns as missing. Use
+  `gravitar baseline set` or `exclude.tables` in `.gravitar.yml` for them.
+- **Migration code that cannot be read statically.** Dynamic SQL, loops over
+  values Gravitar cannot resolve, helper functions defined in other modules,
+  and similar patterns produce notes and lower confidence. Some of these
+  cases can still produce error-level findings. Check the coverage line and
+  notes before acting on a result.
+- **Configuration.** Zero-config discovery expects an `alembic.ini` at the
+  repository root and models in `models/` or `app/models/`. Flask-Migrate
+  projects and repositories with `alembic.ini` elsewhere need a
+  `.gravitar.yml` (run `gravitar init`).
+- **CI output paths.** File locations in SARIF and `github` output are
+  absolute paths in this release, so GitHub may not attach annotations to
+  the pull request diff.
+
+A clean `gravitar check` means Gravitar found no drift in what it compares. It
+is not a guarantee that a schema change is safe to deploy.
 
 ## Installation
 
@@ -206,7 +246,7 @@ access needed) and use that, not an application or admin credential.
 
 ## GitHub Actions
 
-The whole point of Gravitar is to run automatically on every pull request. The
+Gravitar is built to run automatically on pull requests. The
 copy-paste integration lives in [docs/github-actions.md](docs/github-actions.md); the
 short version:
 
@@ -218,8 +258,8 @@ short version:
   run: gravitar check
 ```
 
-`gravitar check` exits non-zero when drift is found, so adding it as a required
-status check blocks the merge automatically.
+`gravitar check` exits non-zero when it reports drift. Review its findings on your
+repository before making it a required status check; see the guide.
 
 ## Exit codes
 
@@ -229,8 +269,8 @@ CI systems depend on these, so they're a stable contract:
 | ---- | ------- |
 | `0`  | No drift found (or every finding is baselined) |
 | `1`  | Drift found (at least one error-tier *new* finding) |
-| `2`  | Configuration error (missing `alembic.ini`, unparseable `.gravitar.yml`, models package can't be imported) |
-| `3`  | Analysis error (migration files unparseable, models raise on import) — distinct from drift: Gravitar couldn't complete the check |
+| `2`  | Configuration error (missing `alembic.ini`, unparseable `.gravitar.yml`, no default models package found) |
+| `3`  | Analysis error (migration files unparseable, a configured models package fails to import or raises on import). Distinct from drift: Gravitar couldn't complete the check |
 | `10` | Warnings only, with `--warnings-as-nonzero` set (default exit is `0` if only warnings are present) |
 | `11` | Incomplete coverage, with `--strict-coverage` set — opt-in gate for CI pipelines that want `0` to mean "every revision fully resolved" |
 
@@ -238,6 +278,19 @@ CI systems depend on these, so they're a stable contract:
 
 - [docs/configuration.md](docs/configuration.md) — the full `.gravitar.yml` reference
 - [docs/github-actions.md](docs/github-actions.md) — the CI integration guide
+- [SECURITY.md](SECURITY.md): how to report a vulnerability
+- [CONTRIBUTING.md](CONTRIBUTING.md): development setup and pull requests
+
+## Security
+
+`gravitar check` imports your models package (and, for Django, your models and
+migration files), which runs their top-level code. Run it only on code you
+would also run your test suite on. In GitHub Actions, use the `pull_request`
+trigger with read-only permissions; the [GitHub Actions guide](docs/github-actions.md#security-gravitar-runs-your-model-code)
+explains why.
+
+To report a vulnerability, follow [SECURITY.md](SECURITY.md). Please do not
+open a public issue for security problems.
 
 ## License
 
@@ -245,6 +298,5 @@ MIT — see [LICENSE](LICENSE).
 
 ## Contributing
 
-See [CHANGELOG.md](CHANGELOG.md) for what's shipped so far.
-Issues and pull requests are welcome — for anything that isn't a small fix,
-please open an issue first.
+See [CONTRIBUTING.md](CONTRIBUTING.md). Release notes are in
+[CHANGELOG.md](CHANGELOG.md).

@@ -94,8 +94,8 @@ def parse_migrations_dir(migrations_dir: Path, app_label: str) -> list[Revision]
     R16c (per-file isolation, parallel to Alembic's R11): a file that raises
     on load becomes a `parse_error` note on a placeholder Revision; the
     whole run continues against the remaining files. Pre-R16 one broken
-    file bombed the whole analysis (parallel to the readiness doc's S10,
-    which was Alembic-specific but applies to Django too).
+    file bombed the whole analysis (the same failure mode as the Alembic
+    parser had).
     """
     revisions: list[Revision] = []
     for path in sorted(migrations_dir.glob("*.py")):

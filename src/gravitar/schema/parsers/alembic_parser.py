@@ -116,8 +116,7 @@ def parse_revision_file(path: Path) -> Revision:
 
     # R9: a file with `down_revision` but unreadable `revision` yields a
     # note. Without the note, the revision would silently drop out of the
-    # graph — exactly the "zero findings, no error" failure the readiness
-    # doc called out (S1).
+    # graph — exactly the "zero findings, no error" failure mode.
     notes: list[Unresolved] = []
     if revision is None and (down_revision_was_set or down_revision_was_unreadable):
         notes.append(
@@ -170,11 +169,11 @@ def parse_versions_dir(versions_dir: Path) -> list[Revision]:
     file becomes a `parse_error` note on a placeholder Revision for that
     file; the whole run continues against the remaining files. Pre-R11 one
     unparseable file (e.g. Mealie's PEP 758 `except A, B:` under an older
-    interpreter — readiness doc S10) aborted the whole run with exit 3.
+    interpreter) aborted the whole run with exit 3.
 
     SPEC-16 amendment R10 (subset): walks nested subdirectories so a layout
     like ``versions/postgresql/0001.py`` + ``versions/sqlite/0001.py``
-    (Prefect's dual-dialect layout, readiness doc S9) is discovered.
+    (Prefect's dual-dialect layout) is discovered.
     Pre-R10 ``glob("*.py")`` only matched the top level, silently finding
     zero revisions and making every model table look like drift.
 
@@ -411,9 +410,7 @@ def _walk_upgrade(tree: ast.Module, source_file: str, revision: str | None) -> _
     inside the body, and calls on ``B`` get translated to their equivalent
     ``op.*`` ops with ``table=T``. Pre-R1 this used a flat ``ast.walk``
     that only matched calls on the literal receiver ``op`` — every op
-    inside a batch block was invisible, the dominant source of the pre-
-    amendment false positives per readiness doc D1 (526 batch blocks
-    across the pinned corpus).
+    inside a batch block was invisible.
 
     SPEC-12 Amendment §Scenario E (accounting identity): returns a
     ``_WalkContext`` so the caller can report notes for unrecognized ops

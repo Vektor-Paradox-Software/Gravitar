@@ -6,7 +6,7 @@ resolver only knew the names Gravitar imports — ``sa.String``,
 sqlalchemy versions do in the docs) were invisible:
 
 - ``from alembic import op as al_op`` → ``al_op.create_table(...)``
-  resolved to zero ops (readiness doc D1 fallback case).
+  resolved to zero ops.
 - ``from sqlalchemy import String as Str`` → ``Str(50)`` resolved
   to ``unknown:Str`` even though Gravitar knows what String is.
 

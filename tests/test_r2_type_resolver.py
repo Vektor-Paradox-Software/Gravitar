@@ -1,7 +1,7 @@
 """SPEC-16 Amendment R2 + R13 (subset): type resolver.
 
-Readiness doc D2–D5 and D10 — the pattern-shaped type-side failures
-responsible for most non-batch false positives on the pinned corpus:
+The pattern-shaped type-side failures responsible for most non-batch
+false positives seen on real projects:
 
 - D2: class-form types (``sa.Integer``, no parens) resolved to
   ``unknown:missing`` in ``Column(...)``, and were silently ignored in
@@ -22,8 +22,7 @@ responsible for most non-batch false positives on the pinned corpus:
 The full R2 (import-following TypeDecorator across files, Hypothesis
 parity property test, full ``type_resolver.py`` registry introspection,
 ``R13`` config ``types:`` mapping) stays deferred; this subset covers
-the readiness doc's concrete D-labeled defects, which per the gate are
-what gets measured.
+the concrete type-resolution defects found on real projects.
 """
 
 from __future__ import annotations

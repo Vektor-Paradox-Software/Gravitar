@@ -2,9 +2,8 @@
 
 Pre-R1, the parser's flat ``ast.walk`` matched calls on the literal
 receiver ``op`` only, so every ``batch_op.add_column(...)`` inside a
-``with op.batch_alter_table("widgets") as batch_op:`` was invisible —
-readiness doc D1 pins this as the dominant source of the pre-amendment
-113 false error findings (526 batch blocks across the corpus).
+``with op.batch_alter_table("widgets") as batch_op:`` was invisible, and
+batch blocks are common in real-world Alembic histories.
 
 R1 adds a batch-aware statement walker: a ``with`` on
 ``op.batch_alter_table(T)`` binds the batch variable to ``T`` for its

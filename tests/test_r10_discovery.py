@@ -1,6 +1,6 @@
 """SPEC-16 Amendment R10 (subset): discovery improvements.
 
-Three scenarios from the readiness doc that pre-R10 caused silent or loud
+Three scenarios that pre-R10 caused silent or loud
 failures on the pinned corpus:
 
 - S6: default ``alembic init`` output on 1.20 writes

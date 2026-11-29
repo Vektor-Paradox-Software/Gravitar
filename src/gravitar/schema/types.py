@@ -16,8 +16,7 @@ Two entry points:
 - ``normalize_ast_type(node)``: AST expression (migration side). R2: handles
   bare class references (``sa.Integer``, no parens), passthrough chains
   (``BigInteger().with_variant(...)``), and the uppercase/alias names
-  (``VARCHAR``, ``INTEGER``, ``TIMESTAMP``, ``DECIMAL``) the readiness doc
-  flagged in D3/D4.
+  (``VARCHAR``, ``INTEGER``, ``TIMESTAMP``, ``DECIMAL``).
 """
 
 from __future__ import annotations
