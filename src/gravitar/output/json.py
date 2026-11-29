@@ -39,7 +39,7 @@ def format_json(
     track them (older in-tree tests, direct library users) still gets a
     schema-valid envelope.
 
-    SPEC-16 R14 (remainder): when ``baselined_ids`` is provided (even if
+    when ``baselined_ids`` is provided (even if
     empty), the envelope includes a ``baseline_active: true`` marker and
     each finding carries a ``baselined: bool`` field so consumers can
     distinguish new drift from pre-existing drift (ratchet workflow).

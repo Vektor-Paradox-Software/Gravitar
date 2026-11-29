@@ -1,4 +1,4 @@
-"""feedback.sqlite read/write.
+"""Feedback.sqlite read/write.
 
 Local-first: one SQLite file per repo at `<repo>/.gravitar/feedback.sqlite`,
 gitignored by default, no network calls. Reading never creates the file —
@@ -55,7 +55,7 @@ def record_outcome(db_path: Path, finding_id: str, pattern_id: str, verdict: str
 
 
 def pattern_counts(db_path: Path) -> dict[str, tuple[int, int]]:
-    """pattern_id -> (confirm_count, dismiss_count).
+    """Pattern_id -> (confirm_count, dismiss_count).
 
     A missing or corrupt database isn't an error (Section 5) — it's read as "no
     feedback recorded yet" for every pattern.

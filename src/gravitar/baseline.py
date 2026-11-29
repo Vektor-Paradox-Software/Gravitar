@@ -1,4 +1,4 @@
-"""Baseline/ratchet storage. SPEC-16 Amendment R14 (remainder).
+"""Baseline/ratchet storage.
 
 A baseline is a snapshot of the finding ids present at a known-good point
 in time. Each subsequent ``gravitar check`` compares against it: findings

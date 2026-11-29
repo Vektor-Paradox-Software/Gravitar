@@ -29,7 +29,7 @@ class ColumnSpec:
     type: str
     nullable: bool
     primary_key: bool = False
-    unresolved: list[Unresolved] = field(default_factory=list)  # SPEC-16 v1.0 §4
+    unresolved: list[Unresolved] = field(default_factory=list)
 
 
 @dataclass
@@ -48,8 +48,8 @@ class Operation:
     type: str | None = None  # alter_column
     nullable: bool | None = None  # alter_column
     raw_sql: str | None = None  # execute
-    unresolved: list[Unresolved] = field(default_factory=list)  # SPEC-16 v1.0 §4
-    conditional: bool = False  # SPEC-16 v1.0 §4 (R4 populates; default False)
+    unresolved: list[Unresolved] = field(default_factory=list)
+    conditional: bool = False  # (set for ops inside if/else/try; default False)
 
 
 @dataclass
@@ -58,12 +58,12 @@ class Revision:
     down_revision: str | list[str] | None
     operations: list[Operation]
     source_file: str
-    # SPEC-16 v1.0 §4: unresolved notes the parser emitted for this revision
+    # unresolved notes the parser emitted for this revision
     # (parse errors, revision-level problems, revision-scoped unresolveds).
     # Operation-level unresolveds live on Operation itself; migrations.py
     # aggregates both into the MigrationResult.
     notes: list[Unresolved] = field(default_factory=list)
-    # SPEC-12 Amendment v1.1 Scenario E: a count of ops this parser correctly
+    # A count of ops this parser correctly
     # recognized as inert — ``create_index``, ``AddIndex``, bulk-insert
     # helpers, etc. Not applied (not in operations), not noted (fully
     # understood), but still accounted for so the "nothing silently

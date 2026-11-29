@@ -1,4 +1,4 @@
-"""SPEC-17 S3 §6.3 column reader.
+"""Column reader.
 
 Reads column declarations from a ClassDef body:
 
@@ -10,14 +10,14 @@ Also handles ``Annotated[T, mapped_column(primary_key=True)]`` alias
 expansion so ``Mapped[intpk]`` with ``intpk = Annotated[int,
 mapped_column(primary_key=True)]`` resolves correctly.
 
-Nullability follows SPEC §6.3's single rule function (identical on
+Nullability follows a single rule function (identical on
 both the AST and live-instance sides); this file is the authoritative
 implementation.
 
-Everything type-related delegates to the R2 resolver so the AST and
+Everything type-related delegates to the type resolver so the AST and
 import readers normalize identically. ``_type_from_annotation`` maps
 Python-type annotations (``int``, ``str`` etc.) to SA types the
-R2 resolver can match, following the SA 2.0 default annotation map.
+type resolver can match, following the SA 2.0 default annotation map.
 """
 
 from __future__ import annotations
@@ -31,9 +31,9 @@ from gravitar.schema.types import normalize_ast_type
 
 #: SA 2.0 default `type_annotation_map`. Keys are the Python type
 #: names (as they appear in a `Mapped[T]` annotation); values are
-#: AST expressions constructed on demand that the R2 resolver
-#: normalizes to the canonical type string. (SPEC-17 §4 verified
-#: these against SA 2.1.3.)
+#: AST expressions constructed on demand that the type resolver
+#: normalizes to the canonical type string. Verified
+#: against SQLAlchemy 2.1.3.
 _DEFAULT_ANNOTATION_MAP: dict[str, str] = {
     "int": "Integer",
     "str": "String",
@@ -51,19 +51,19 @@ _DEFAULT_ANNOTATION_MAP: dict[str, str] = {
 
 @dataclass(frozen=True)
 class ModuleTypeContext:
-    """SPEC-17 S5: per-module context the resolver needs to normalize
+    """Per-module context the resolver needs to normalize
     Mapped[T] annotations beyond the SA 2.0 defaults.
 
     - ``annotation_map`` is a merge of the declarative base's own
       ``type_annotation_map`` and the shared SA defaults. Keys are
       Python-type names (e.g. ``"str"``), values are AST type
-      expressions the R2 resolver normalizes.
+      expressions the type resolver normalizes.
     - ``enums`` maps a Python Enum class name (as declared in-module)
       to the sorted list of its member names, so ``Mapped[Color]``
       resolves to ``enum(BLUE,GREEN,RED)``.
 
     A column's ``resolved_type(ctx)`` call looks up its annotation
-    against this context before falling to the default map / R2
+    against this context before falling to the default map / type
     class-form path.
     """
 
@@ -82,7 +82,7 @@ class AnnotationInfo:
 
 @dataclass
 class ColumnDecl:
-    """SPEC-17 §6.1 ColumnDecl — one column read off a class body."""
+    """ColumnDecl — one column read off a class body."""
 
     key: str  # attribute name as written on the class
     name: str  # database column name (defaults to key)
@@ -95,11 +95,11 @@ class ColumnDecl:
     origin_class: str  # class the decl was found in (for mixin attribution)
 
     def resolved_type(self, ctx: ModuleTypeContext | None = None) -> str | None:
-        """Normalized canonical type string via the R2 resolver, or
+        """Normalized canonical type string via the type resolver, or
         None when no type expression could be found. Nullability /
         PK are *not* reflected here (they're separate columns).
 
-        SPEC-17 S5: ``ctx`` carries the per-module annotation map
+        ``ctx`` carries the per-module annotation map
         and Enum table — resolution order is:
           1. Explicit type expression on the column call;
           2. ``Mapped[Literal[...]]`` inline enum;
@@ -127,11 +127,11 @@ class ColumnDecl:
         return None
 
 
-# --- Nullability (SPEC §6.3) ---
+# --- Nullability ---
 
 
 def resolve_nullability(decl: ColumnDecl) -> bool | None:
-    """SPEC §6.3 — the one function; both AST and live sides use
+    """The one function; both AST and live sides use
     it. Returns the resolved nullable, or None when the explicit
     kwarg was non-foldable (caller then emits a scoped note and
     treats the column as having unknown nullability)."""
@@ -248,7 +248,7 @@ def _column_from_annassign(
         callee = _callable_name(rhs.func)
         if callee == "mapped_column":
             n2, t2, pk2, null2, fk2 = _parse_column_call(rhs)
-            # SPEC-17 §6.3: explicit kwargs win over the annotation.
+            # explicit kwargs win over the annotation.
             if n2:
                 name = n2
             if t2 is not None:
@@ -464,10 +464,10 @@ def _fold_literal(node: ast.expr) -> Any:
 
 
 def _type_from_annotation(inner: ast.expr) -> ast.expr | None:
-    """Map ``Mapped[T]``'s T to an AST expression the R2 resolver
+    """Map ``Mapped[T]``'s T to an AST expression the type resolver
     accepts. ``int`` → ``ast.Name('Integer')``, etc. Returns None if
     T is a user-defined type / class the default map doesn't cover —
-    S5's ``ctx`` lookups fire first for those."""
+    ``ctx`` lookups fire first for those."""
     name = _simple_name(inner)
     if name is None:
         return None
@@ -477,12 +477,12 @@ def _type_from_annotation(inner: ast.expr) -> ast.expr | None:
     return ast.copy_location(ast.Name(id=sa_name, ctx=ast.Load()), inner)
 
 
-# --- S5: Enum / Literal / annotation_map resolvers ---
+# --- Enum / Literal / annotation_map resolvers ---
 
 
 def _enum_from_literal(inner: ast.expr) -> ast.expr | None:
-    """SPEC-17 §4: ``Mapped[Literal["x", "y"]]`` → enum("x","y").
-    Builds a synthetic ``Enum("x","y")`` call expression the R2
+    """``Mapped[Literal["x", "y"]]`` → enum("x","y").
+    Builds a synthetic ``Enum("x","y")`` call expression the type
     resolver already knows how to normalize."""
     if not isinstance(inner, ast.Subscript):
         return None
@@ -515,7 +515,7 @@ def _enum_from_literal(inner: ast.expr) -> ast.expr | None:
 
 
 def _enum_from_ctx(inner: ast.expr, enums: dict[str, tuple[str, ...]]) -> ast.expr | None:
-    """SPEC-17 §4: ``Mapped[PyEnum]`` resolves to enum(member names,
+    """``Mapped[PyEnum]`` resolves to enum(member names,
     not values). ``ctx.enums[PyEnum]`` carries those names, discovered
     by walking the module AST at build time."""
     name = _simple_name(inner)
@@ -534,7 +534,7 @@ def _enum_from_ctx(inner: ast.expr, enums: dict[str, tuple[str, ...]]) -> ast.ex
 
 
 def _mapped_type_via_ctx(inner: ast.expr, annotation_map: dict[str, ast.expr]) -> ast.expr | None:
-    """SPEC-17 §4: user-provided ``type_annotation_map`` on the
+    """User-provided ``type_annotation_map`` on the
     declarative base overrides the default SA mapping. e.g.
     ``{str: String(50)}`` → ``Mapped[str]`` resolves to varchar(50)."""
     name = _simple_name(inner)
@@ -548,7 +548,7 @@ def _mapped_type_via_ctx(inner: ast.expr, annotation_map: dict[str, ast.expr]) -
 
 def collect_enum_members(tree: ast.Module) -> dict[str, tuple[str, ...]]:
     """Scan module scope for ``class X(Enum): FOO = ...`` and record
-    FOO as a member of X. SPEC-17 §4: Enum member NAMES, not values —
+    FOO as a member of X. Enum member NAMES, not values —
     SA 2.1 default behavior.
 
     Recognizes direct ``Enum`` / ``IntEnum`` / ``StrEnum`` base
@@ -575,9 +575,9 @@ def collect_enum_members(tree: ast.Module) -> dict[str, tuple[str, ...]]:
 def _is_enum_base_list(bases: list[ast.expr]) -> bool:
     """A class whose base list reaches an ``Enum``/``IntEnum``/
     ``StrEnum`` identifier counts as a Python enum for our purposes.
-    Doesn't resolve across imports — rare in model files and S9
-    generative tests catch skew. SA 2.0 projects write ``from enum
-    import Enum`` and reference the bare name."""
+    Doesn't resolve across imports, which is rare in model files.
+    SA 2.0 projects write ``from enum import Enum`` and reference the
+    bare name."""
     enum_names = {"Enum", "IntEnum", "StrEnum", "Flag", "IntFlag"}
     for base in bases:
         if isinstance(base, ast.Name) and base.id in enum_names:
@@ -646,7 +646,7 @@ def _simple_name(node: ast.expr) -> str | None:
 
 def collect_annotation_aliases(tree: ast.Module) -> dict[str, AnnotationInfo]:
     """Walk module scope for ``NAME = Annotated[T, extras...]`` and
-    produce an alias → AnnotationInfo map. SPEC-17 F-05: ``intpk =
+    produce an alias → AnnotationInfo map. ``intpk =
     Annotated[int, mapped_column(primary_key=True)]`` so a column
     annotated ``Mapped[intpk]`` resolves correctly without the
     reader having to re-expand every usage."""
@@ -694,7 +694,7 @@ def _fold_name_through_consts(inner: ast.expr, const_map: dict[str, object]) -> 
     return inner
 
 
-# --- Preserve ConstFoldRewriter re-export (used by S4 for computed names) ---
+# --- Preserve ConstFoldRewriter re-export (kept for computed table names) ---
 
 
 __all__ = [

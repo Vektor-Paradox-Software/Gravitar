@@ -1,4 +1,4 @@
-"""SPEC-17 S1 §6.2 Phase 2: module symbol tables.
+"""Module symbol tables.
 
 For each parsed file, build a map of module-local names to what they
 bind to — ``Import(module, attr)``, ``ClassRef(class_name)``,
@@ -10,19 +10,19 @@ tables when linearizing MRO). This file does zero cross-module work
 beyond recording that an import happened; it never traverses or
 imports the referenced module.
 
-Supported import shapes (SPEC §6.2):
+Supported import shapes:
 
 - ``import x`` / ``import x as y``
 - ``from x import a`` / ``from x import a as b``
 - ``from x import *`` — bound only if ``x`` has a literal ``__all__``;
   without ``__all__`` it emits ``star_imports`` for the caller to
-  handle (S3 fixture F-20).
+  handle.
 - Relative imports: ``from .y import a``, ``from ..z import b``.
 - ``if TYPE_CHECKING:`` — the body's imports are typing-only; names
   it binds are recorded with ``for_typing=True`` so the column
   reader can distinguish annotation references from runtime refs.
 - ``try: from X import Y\nexcept ImportError: from X2 import Y`` —
-  SPEC §5.2: the first binding wins; the symbol carries
+  the first binding wins; the symbol carries
   ``conditional=True`` so downstream notes can taint the table.
 """
 
@@ -91,7 +91,7 @@ Binding = ImportFrom | ImportModule | ClassRef | Const | CallRef | Unknown
 
 @dataclass
 class ModuleSyms:
-    """SPEC §6.1 ModuleSyms. One per source file."""
+    """ModuleSyms. One per source file."""
 
     path: Path
     qualname: str
@@ -137,7 +137,7 @@ def _walk_body(
 ) -> None:
     for stmt in body:
         if isinstance(stmt, ast.If):
-            # SPEC-17 §6.2: TYPE_CHECKING branch gets its own flag;
+            # TYPE_CHECKING branch gets its own flag;
             # ordinary if/else both descended, first unconditional
             # binding wins (handled by dict's existing semantics —
             # we only set if the name isn't already bound at a
@@ -160,7 +160,7 @@ def _walk_body(
                 conditional=conditional or not is_tc_branch,
             )
         elif isinstance(stmt, ast.Try):
-            # try/except ImportError pattern: SPEC §5.2 — first binding
+            # try/except ImportError pattern: the first binding
             # wins, conditional=True.
             _walk_body(
                 stmt.body,
@@ -318,7 +318,7 @@ def _bind_assign(stmt: ast.stmt, syms: ModuleSyms) -> None:
 
 
 def _set_if_absent(syms: ModuleSyms, name: str, binding: Binding) -> None:
-    """SPEC §6.2: first unconditional binding wins. Only overwrite
+    """First unconditional binding wins. Only overwrite
     an Unknown with a more-specific binding, or when the current
     binding is conditional and the new one isn't."""
     existing = syms.bindings.get(name)

@@ -1,6 +1,6 @@
-"""SPEC-17 §6 shared constant folder.
+"""Shared constant folder.
 
-The spec is explicit (§3 principle 3): the model reader uses the
+The model reader uses the
 SAME constant folder as the Alembic parser. Any improvement to the
 fold rules benefits both sides.
 

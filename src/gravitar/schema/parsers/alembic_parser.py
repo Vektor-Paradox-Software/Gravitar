@@ -25,7 +25,7 @@ def _assignment_target_and_value(node: ast.stmt) -> tuple[str, ast.expr] | None:
     """Return the single-name target and value from a module-level assignment,
     whether written as `revision = "..."` (Assign) or `revision: str = "..."`
     / `revision: Union[str, ...] = "..."` (AnnAssign, the Alembic ≥1.11
-    default template — SPEC-16 amendment R9). AnnAssigns with no value
+    default template). AnnAssigns with no value
     (`revision: str`) and multi-target Assigns return None.
     """
     if isinstance(node, ast.Assign) and len(node.targets) == 1:
@@ -68,7 +68,7 @@ def parse_revision_file(path: Path, model_tablenames: dict[str, str] | None = No
     replays the forward path to build the final schema state, so downgrade()'s
     reverse operations must not be mixed in.
 
-    SPEC-16 amendment R9: parses both `Assign` and `AnnAssign` for the
+    parses both `Assign` and `AnnAssign` for the
     revision identifiers (Alembic ≥1.11's default template uses `revision:
     str = "..."`). A file with `down_revision` but an unreadable `revision`
     yields a note, never a silent drop.
@@ -110,7 +110,7 @@ def parse_revision_file(path: Path, model_tablenames: dict[str, str] | None = No
                 # mypy: the sentinel branch returned above, so this is a DownRevision
                 down_revision = parsed_dr  # type: ignore[assignment]
 
-    # SPEC-16 R2 (full): collect this file's import aliases so the type
+    # collect this file's import aliases so the type
     # resolver can canonicalize ``Str`` → ``String`` for the duration of
     # this file's walk. Scoped per-file because each migration defines
     # its own imports.
@@ -121,7 +121,7 @@ def parse_revision_file(path: Path, model_tablenames: dict[str, str] | None = No
         )
     operations = walk_ctx.operations
 
-    # R9: a file with `down_revision` but unreadable `revision` yields a
+    # a file with `down_revision` but unreadable `revision` yields a
     # note. Without the note, the revision would silently drop out of the
     # graph — exactly the "zero findings, no error" failure mode.
     notes: list[Unresolved] = []
@@ -155,7 +155,7 @@ def parse_revision_file(path: Path, model_tablenames: dict[str, str] | None = No
             )
     _ = revision_line  # reserved for a future "revision at <line>" message
 
-    # SPEC-12 Amendment Scenario E: the walker's own notes (unrecognized_op)
+    # the walker's own notes (unrecognized_op)
     # and inert count must flow through so the per-revision accounting
     # ``nodes_seen == applied + inert + noted`` can be verified.
     notes.extend(walk_ctx.notes)
@@ -174,16 +174,16 @@ def parse_versions_dir(
 ) -> list[Revision]:
     """Parse every migration file in an Alembic versions/ directory.
 
-    SPEC-16 amendment R11: a `SyntaxError` or any other parse failure for one
+    a `SyntaxError` or any other parse failure for one
     file becomes a `parse_error` note on a placeholder Revision for that
-    file; the whole run continues against the remaining files. Pre-R11 one
+    file; the whole run continues against the remaining files. Previously one
     unparseable file (e.g. Mealie's PEP 758 `except A, B:` under an older
     interpreter) aborted the whole run with exit 3.
 
-    SPEC-16 amendment R10 (subset): walks nested subdirectories so a layout
+    (subset): walks nested subdirectories so a layout
     like ``versions/postgresql/0001.py`` + ``versions/sqlite/0001.py``
     (Prefect's dual-dialect layout) is discovered.
-    Pre-R10 ``glob("*.py")`` only matched the top level, silently finding
+    Previously ``glob("*.py")`` only matched the top level, silently finding
     zero revisions and making every model table look like drift.
 
     Mealie-style "newer syntax than this interpreter" cases get a hint in
@@ -206,7 +206,7 @@ def _parse_error_revision(path: Path, exc: BaseException) -> Revision:
     """Build a placeholder Revision for a file that couldn't be parsed. The
     file isn't in the graph (revision=None, down_revision=None → not
     reachable as a base), but the note it carries makes the failure
-    visible: coverage counts it as "skipped" and T1 is satisfied.
+    visible: coverage counts it as "skipped" and nothing is silently dropped.
     """
     line = getattr(exc, "lineno", None)
     detail = _parse_error_detail(exc)
@@ -231,12 +231,12 @@ def _parse_error_revision(path: Path, exc: BaseException) -> Revision:
 def _parse_error_detail(exc: BaseException) -> str:
     """Short detail for a parse_error note. Newer-syntax exceptions get a
     "parsed under older interpreter" hint rather than being reported as
-    corruption (amendment R11).
+    corruption .
     """
     msg = str(exc) or type(exc).__name__
     if isinstance(exc, SyntaxError) and _looks_like_newer_syntax(exc):
         return f"parsed under older interpreter — {msg} (install a newer Python)"
-    # Truncate to 80 chars per SPEC-16 v1.0 §4's detail-length budget.
+    # Truncate to 80 chars  detail-length budget.
     return msg[:80]
 
 
@@ -257,26 +257,26 @@ def _looks_like_newer_syntax(exc: SyntaxError) -> bool:
 
 @dataclass
 class _WalkContext:
-    """SPEC-16 Amendment §Scenario E: the walker accumulates three things
+    """The walker accumulates three things
     — operations to apply, notes for unresolved input, and a count of ops
     it correctly recognized as inert. Every top-level ``op.*`` and
     ``batch_op.*`` call falls into exactly one of those three buckets, so
     ``nodes_seen == len(operations) + inert_count + len(notes)``.
 
-    SPEC-16 R4 (full):
+    (full):
     - ``conditional_depth`` increments when the walker descends into an
       ``if``/``else``/``except`` branch. Operations resolved while depth
       > 0 are marked ``conditional=True``: the comparator can still see
       them, but demotes findings on tables they touch to the review
-      tier (R3 taint).
+      tier (taint).
     - ``helpers`` holds the module-level ``def`` statements the pre-pass
       collected. When the walker meets a plain-function call that passes
-      ``op`` and the callee is in this map, R4 inlines the body with the
+      ``op`` and the callee is in this map, the parser inlines the body with the
       formal parameters bound to the call's actual args. ``helper_stack``
       is the recursion guard: a helper that transitively calls itself
       falls through to the external_call note instead of looping.
 
-    SPEC-16 R2 (full):
+    (full):
     - ``op_aliases`` is the set of module-local names that resolve to
       Alembic's ``op`` object (e.g. ``from alembic import op as al_op``
       → ``{"op", "al_op"}``). A call on any of these receivers is
@@ -296,7 +296,7 @@ class _WalkContext:
 
 
 def _collect_import_aliases(tree: ast.Module) -> tuple[frozenset[str], dict[str, str]]:
-    """SPEC-16 R2 (full): walk module-level imports and build two maps.
+    """Walk module-level imports and build two maps.
 
     Returns ``(op_aliases, type_aliases)``.
 
@@ -311,7 +311,7 @@ def _collect_import_aliases(tree: ast.Module) -> tuple[frozenset[str], dict[str,
       ``unknown:Str``.
 
     Only module-level imports are scanned — imports inside function
-    bodies are rare and R4-scope. ``import alembic`` (whole-module
+    bodies are rare and out of scope here. ``import alembic`` (whole-module
     import without ``from``) is intentionally NOT treated as an op
     alias: ``alembic.op.create_table`` is a different access shape
     that the walker handles via its attribute chain, not the receiver
@@ -338,7 +338,7 @@ def _collect_import_aliases(tree: ast.Module) -> tuple[frozenset[str], dict[str,
 
 
 def _collect_module_constants(tree: ast.Module) -> dict[str, object]:
-    """SPEC-16 R4 (full) constant folding. Pre-pass over module-level
+    """Constant folding. Pre-pass over module-level
     ``NAME = <literal>`` assignments.
 
     Only accepts literal values (``ast.literal_eval``-safe: strings,
@@ -366,7 +366,7 @@ def _collect_module_constants(tree: ast.Module) -> dict[str, object]:
 
 
 def _collect_module_helpers(tree: ast.Module) -> dict[str, ast.FunctionDef]:
-    """SPEC-16 R4 (full) helper inlining pre-pass. Collect module-level
+    """Helper inlining pre-pass. Collect module-level
     ``def <name>(op, ...): ...`` functions as inlining candidates.
 
     Only takes functions whose first positional parameter is literally
@@ -514,7 +514,7 @@ class _ExpressionHelperInliner(ast.NodeTransformer):
 
 
 class _ConstFoldRewriter(ast.NodeTransformer):
-    """SPEC-16 R4 (full) constant folding rewriter. Substitutes bare
+    """Constant folding rewriter. Substitutes bare
     ``ast.Name(id=NAME)`` references with the corresponding literal
     value from the module's constant pool.
 
@@ -561,25 +561,25 @@ def _walk_upgrade(
     revision: str | None,
     model_tablenames: dict[str, str] | None = None,
 ) -> _WalkContext:
-    """SPEC-16 Amendment R1 (batch_alter_table) + SPEC-16 v1.0 §9.1.
+    """Handle ``batch_alter_table`` blocks.
 
     Walks the ``upgrade()`` function body statement-by-statement so that
     ``with op.batch_alter_table(T) as B:`` blocks can bind ``B`` → ``T``
     inside the body, and calls on ``B`` get translated to their equivalent
-    ``op.*`` ops with ``table=T``. Pre-R1 this used a flat ``ast.walk``
+    ``op.*`` ops with ``table=T``. Previously this used a flat ``ast.walk``
     that only matched calls on the literal receiver ``op`` — every op
     inside a batch block was invisible.
 
-    SPEC-12 Amendment §Scenario E (accounting identity): returns a
+    Accounting identity: returns a
     ``_WalkContext`` so the caller can report notes for unrecognized ops
     and the count of inert ops. Pre-E, native ``op.*`` calls not in
-    ``_OP_HANDLERS`` passed through silently — a T1 gap my earlier
+    ``_OP_HANDLERS`` passed through silently — a silent gap the earlier
     commits left open. Now anything the walker sees that isn't a handled
     op or on the known-inert list produces an ``unrecognized_op`` note.
 
     The non-``with`` form (``b = op.batch_alter_table(...)`` then
     ``b.add_column(...)``) is still out of scope — it currently produces
-    an ``unrecognized_op`` note. R4's full statement walker is what would
+    an ``unrecognized_op`` note. The full statement walker would
     track that binding.
     """
     upgrade_fn = next(
@@ -590,13 +590,13 @@ def _walk_upgrade(
         ),
         None,
     )
-    # SPEC-16 R4 (full) pre-passes: constants + helpers. Collect from
+    # pre-passes: constants + helpers. Collect from
     # the full module (not just upgrade's body) because both the
     # ``TABLE_NAMES = (...)`` and ``def add_audit_columns(...)`` idioms
     # live at module scope.
     constants = _collect_module_constants(tree)
     helpers = _collect_module_helpers(tree)
-    # SPEC-16 R2 (full) alias pre-pass. Op aliases let the walker
+    # alias pre-pass. Op aliases let the walker
     # recognize ``al_op.create_table(...)`` from ``from alembic import
     # op as al_op``; type aliases let the resolver resolve
     # ``Str(50)`` back to String from ``from sqlalchemy import String
@@ -643,17 +643,17 @@ def _walk_statements(body: list[ast.stmt], batch_table: str | None, ctx: _WalkCo
     """Recursive descent over a block of statements. ``batch_table`` is the
     bound table name while we're inside a batch_alter_table body, or None
     otherwise. We don't recurse into nested FunctionDefs or ClassDefs —
-    those are helpers, not part of the upgrade's own control flow (R4
+    those are helpers, not part of the upgrade's own control flow (see
     will handle them separately)."""
     for stmt in body:
         if isinstance(stmt, ast.With):
             _walk_with(stmt, batch_table, ctx)
         elif isinstance(stmt, (ast.If, ast.Try)):
-            # SPEC-16 R4 (full): descend into every branch so ops aren't
+            # descend into every branch so ops aren't
             # silently dropped, and increment ``conditional_depth`` so
             # ops resolved while descending are flagged ``conditional=True``.
-            # The comparator can still apply them (T1: no silent skips),
-            # but R3 taint uses the conditional flag to demote findings on
+            # The comparator can still apply them (no silent skips),
+            # but taint uses the conditional flag to demote findings on
             # tables these ops touch — a dialect-switched op may or may
             # not run at upgrade time.
             ctx.conditional_depth += 1
@@ -674,7 +674,7 @@ def _walk_statements(body: list[ast.stmt], batch_table: str | None, ctx: _WalkCo
 
 
 def _walk_for(stmt: ast.For, batch_table: str | None, ctx: _WalkContext) -> None:
-    """SPEC-16 Amendment R4 (subset): loop handling with a non-literal note.
+    """(subset): loop handling with a non-literal note.
 
     If the iterable is a literal tuple/list of strings, unroll — rewrite
     the loop variable references in the body to each literal in turn,
@@ -683,7 +683,7 @@ def _walk_for(stmt: ast.For, batch_table: str | None, ctx: _WalkContext) -> None
 
     Otherwise, descend into the body as before (so op calls inside are
     still seen rather than silently dropped) AND emit a single
-    ``loop_not_literal`` note for the whole loop (SPEC-16 v1.0 §4: one
+    ``loop_not_literal`` note for the whole loop (one
     note per loop, not one per op). The note is global: it lowers
     confidence but demotes nothing. A table-scoped note would demote every
     finding on the table, including drift the loop cannot have caused (a
@@ -788,7 +788,7 @@ def _rewrite_body(body: list[ast.stmt], var: str, literal: str) -> list[ast.stmt
 def _inline_helper(
     call: ast.Call, helper_name: str, batch_table: str | None, ctx: _WalkContext
 ) -> bool:
-    """SPEC-16 R4 (full): inline a module-level helper call. Returns True
+    """Inline a module-level helper call. Returns True
     if the inline succeeded (and the walker has already recursed through
     the body), False if the caller should fall back to the
     ``external_call`` note path.
@@ -851,10 +851,10 @@ def _inline_helper(
 
 
 def _maybe_external_call(call: ast.Call, source: SourceLocation, ctx: _WalkContext) -> None:
-    """R4 (subset) external_call detection. A plain function call that
+    """external_call detection. A plain function call that
     receives ``op`` as a positional or keyword argument is an external
     helper Gravitar can't follow — ``add_audit_columns(op, "widgets")``.
-    The amendment scopes the resulting note to any literal table arg
+    Gravitar scopes the resulting note to any literal table arg
     names present, else global."""
     passes_op = any(
         isinstance(arg, ast.Name) and arg.id in ctx.op_aliases for arg in call.args
@@ -887,7 +887,7 @@ def _literal_tables_in_body(
     the literal first-arg strings. Used for scoping the single
     ``loop_not_literal`` note that covers a non-literal loop body.
 
-    SPEC-16 R2 (full): accepts aliases (``al_op``) in addition to
+    accepts aliases (``al_op``) in addition to
     bare ``op``.
     """
     tables: set[str] = set()
@@ -916,14 +916,14 @@ def _branch_bodies(stmt: ast.If | ast.Try) -> list[list[ast.stmt]]:
 
 
 def _walk_with(stmt: ast.With, outer_batch: str | None, ctx: _WalkContext) -> None:
-    """A ``with`` statement. The one shape R1 cares about is::
+    """A ``with`` statement. The one shape that matters here is::
 
     with op.batch_alter_table("T", schema=...) as B:
         B.add_column(...)
         B.drop_column(...)
     """
     # Only one item: the common Alembic pattern. Multi-item withs are rare
-    # and R4-scoped; descend into the body without binding anything.
+    # and out of scope here; descend into the body without binding anything.
     if len(stmt.items) != 1:
         _walk_statements(stmt.body, outer_batch, ctx)
         return
@@ -948,7 +948,7 @@ def _walk_with(stmt: ast.With, outer_batch: str | None, ctx: _WalkContext) -> No
 def _batch_alter_table_call(
     expr: ast.expr, op_aliases: frozenset[str] = frozenset({"op"})
 ) -> ast.Call | None:
-    """SPEC-16 R2 (full): batch_alter_table on an aliased op is still a
+    """Batch_alter_table on an aliased op is still a
     batch block (``al_op.batch_alter_table(...)``)."""
     if not isinstance(expr, ast.Call):
         return None
@@ -998,7 +998,7 @@ def _call_exprs(stmt: ast.stmt) -> list[ast.Call]:
 
 def _resolve_call_expr(call: ast.Call, batch_table: str | None, ctx: _WalkContext) -> None:
     """Resolve a call expression and accumulate the outcome into ``ctx``.
-    Three outcomes per the SPEC-12 Amendment Scenario E accounting
+    Three outcomes per the accounting
     identity:
 
     - **Operation** — the call corresponds to a handled op; append to
@@ -1007,16 +1007,16 @@ def _resolve_call_expr(call: ast.Call, batch_table: str | None, ctx: _WalkContex
       bulk-insert/helper); bump ``ctx.inert_count``, no note.
     - **Unresolved** — the call is on ``op`` or a batch binding but isn't
       a handled op OR on the inert list; append an ``unrecognized_op``
-      note to ``ctx.notes`` so T1 ("no silent skips") holds.
+      note to ``ctx.notes`` so nothing is silently skipped.
 
     A call whose receiver isn't ``op`` or a batch binding is NOT a
     migration op at all (incidental Python call); the walker ignores it.
     """
     func = call.func
     source = SourceLocation(file=ctx.source_file, line=call.lineno, revision_id=ctx.revision)
-    # SPEC-16 Amendment R4 (subset): a plain Python call that receives
+    # (subset): a plain Python call that receives
     # ``op`` as an argument is an external helper the walker can't
-    # follow — e.g. ``add_audit_columns(op, "widgets")``. R4 (full) adds
+    # follow — e.g. ``add_audit_columns(op, "widgets")``. The parser also adds
     # in-file inlining: if the callee is a module-level ``def`` in this
     # same file whose first param is ``op``, inline its body instead of
     # emitting the external_call note. Falls back to external_call for
@@ -1033,14 +1033,14 @@ def _resolve_call_expr(call: ast.Call, batch_table: str | None, ctx: _WalkContex
     method = func.attr
 
     def _record_op(operation: Operation) -> None:
-        """SPEC-16 R4 (full): tag an Operation ``conditional=True`` when
+        """Tag an Operation ``conditional=True`` when
         the walker produced it inside an ``if``/``else``/``except``
         branch."""
         if ctx.conditional_depth > 0:
             operation.conditional = True
         ctx.operations.append(operation)
 
-    # SPEC-16 R2 (full): any receiver name in ``op_aliases`` resolves to
+    # any receiver name in ``op_aliases`` resolves to
     # ``op``. The default alias set is just ``{"op"}``; the pre-pass
     # expands it to include ``from alembic import op as X`` aliases.
     if receiver in ctx.op_aliases:
@@ -1050,7 +1050,7 @@ def _resolve_call_expr(call: ast.Call, batch_table: str | None, ctx: _WalkContex
         if method in _INERT_NATIVE_METHODS:
             ctx.inert_count += 1
             return
-        # Not a known op — T1: emit a note rather than silently drop.
+        # Not a known op — emit a note rather than silently drop.
         ctx.notes.append(make_unresolved("unrecognized_op", f"op.{method}", source))
         return
 
@@ -1076,7 +1076,7 @@ def _resolve_call_expr(call: ast.Call, batch_table: str | None, ctx: _WalkContex
 
 # Native ``op.*`` methods that resolve to an Operation handled by
 # migrations.py's _OP_HANDLERS. ``execute`` is handled separately via
-# the raw-SQL path (R12), so lives outside this set.
+# the raw-SQL path, so lives outside this set.
 _NATIVE_HANDLED_OPS = frozenset(
     {
         "create_table",
@@ -1091,10 +1091,10 @@ _NATIVE_HANDLED_OPS = frozenset(
 
 
 # Native ``op.*`` methods Gravitar correctly recognizes as not affecting
-# column existence/type/nullability (SPEC-16 v1.0 R3's known-inert list).
+# column existence/type/nullability.
 # Index/constraint operations: Gravitar's Schema has no index concept.
 # Bulk-insert/helper methods: operate on data, not schema. Counted toward
-# ``inert_count`` (Scenario E) so the accounting identity holds, but no
+# ``inert_count`` so the accounting identity holds, but no
 # note — they're fully understood, just not modeled.
 _INERT_NATIVE_METHODS = frozenset(
     {
@@ -1121,7 +1121,7 @@ _INERT_NATIVE_METHODS = frozenset(
 )
 
 
-# Known-inert methods on a batch binding — per SPEC-16 v1.0 R3's
+# Known-inert methods on a batch binding —
 # known-inert list. These don't change column existence/type/nullability,
 # so there's nothing for Gravitar's schema model to apply, and intentionally
 # not emitting a note either (they're correctly understood, just not
@@ -1139,13 +1139,13 @@ _INERT_BATCH_METHODS = frozenset(
 )
 
 # Batch methods that resolve to an Operation (as opposed to inert or
-# unrecognized). Add/alter/drop column are the three R1 cares about.
+# unrecognized). Add/alter/drop column are the three handled here.
 _BATCH_HANDLED_METHODS = frozenset({"add_column", "alter_column", "drop_column"})
 
 
 def _resolve_batch_call(call: ast.Call, batch_table: str) -> Operation:
     """Translate a call on a batch binding to the equivalent op.* Operation.
-    SPEC-16 v1.0 R1 maps three methods — add_column, alter_column,
+    maps three methods — add_column, alter_column,
     drop_column. The dispatcher (``_resolve_call_expr``) is responsible
     for filtering out non-handled methods (via ``_BATCH_HANDLED_METHODS``)
     before calling this.
@@ -1177,8 +1177,8 @@ def _resolve_batch_call(call: ast.Call, batch_table: str) -> Operation:
         new_column_name: str | None = None
         for kw in call.keywords:
             if kw.arg == "type_":
-                # R2 fix for D2: accept both call form (sa.String(50)) and
-                # class form (sa.BigInteger). Pre-R2 the ``isinstance(ast.Call)``
+                # Accept both call form (sa.String(50)) and
+                # class form (sa.BigInteger). Previously the ``isinstance(ast.Call)``
                 # gate silently dropped class-form type_= and the column kept
                 # its old type.
                 type_str = normalize_ast_type(kw.value)
@@ -1223,14 +1223,14 @@ def _literal(node: ast.expr) -> object:
 
 
 def _resolve_column_call(call: ast.Call) -> ColumnSpec | None:
-    """SPEC-16 Amendment R2 (D10): the type is "the first positional ast arg
+    """The type is "the first positional ast arg
     after the name that *looks like a type*" — i.e. not a ForeignKey or
     Sequence or Identity (those are constraints/defaults, not types). Also
     accepts bare class-form (``sa.Integer``, no parens, an ``ast.Attribute``
     or ``ast.Name`` rather than an ``ast.Call``), and a ``type_=`` keyword
     override.
 
-    Pre-R2, ``Column("uid", sa.ForeignKey("users.id"))`` resolved its type
+    Previously ``Column("uid", sa.ForeignKey("users.id"))`` resolved its type
     to ``unknown:ForeignKey`` because the walker took the first ``ast.Call``.
     """
     if not call.args:
@@ -1284,8 +1284,8 @@ def _string_arg(args: list[ast.expr], index: int) -> str | None:
 
 
 def _execute_arg_string(node: ast.expr) -> str | None:
-    """Unwrap `sa.text("...")` / `text("...")` to its string argument (SPEC-16
-    amendment R12). ``op.execute(sa.text("ALTER TABLE ..."))`` is the common
+    """Unwrap `sa.text("...")` / `text("...")` to its string argument.
+    ``op.execute(sa.text("ALTER TABLE ..."))`` is the common
     idiom in post-SQLAlchemy-2.0 projects and used to parse to ``raw_sql=None``,
     making otherwise-recognizable DDL look dynamic.
     """
@@ -1351,8 +1351,8 @@ def _resolve_call(call: ast.Call) -> Operation:
         new_column_name: str | None = None
         for kw in call.keywords:
             if kw.arg == "type_":
-                # R2 fix for D2: accept both call form (sa.String(50)) and
-                # class form (sa.BigInteger). Pre-R2 the ``isinstance(ast.Call)``
+                # Accept both call form (sa.String(50)) and
+                # class form (sa.BigInteger). Previously the ``isinstance(ast.Call)``
                 # gate silently dropped class-form type_= and the column kept
                 # its old type.
                 type_str = normalize_ast_type(kw.value)

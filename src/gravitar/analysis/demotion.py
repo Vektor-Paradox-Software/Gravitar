@@ -1,14 +1,14 @@
-"""Demote-only-when-explained. SPEC-16 Amendment v1.1 Decision #2 + R3.
+"""Demote-only-when-explained.
 
 A finding whose table (or column) is in-scope for an ``Unresolved`` note gets
 demoted one tier (``error``/``warning`` → ``review``). The note's id goes in
 ``explaining_notes`` so the output can show *which* notes caused the demotion
-— T3 requires that demotion never deletes and always shows the reason.
+— the rule is that demotion never deletes and always shows the reason.
 
 Unscoped (global) notes — ``tables=None`` — never demote: they can't claim to
 explain any specific finding, so promoting them to a demotion mechanism would
 mean one unreadable migration anywhere demotes every finding in the whole
-repo. Decision #2 is explicit about this ("global notes lower confidence
+repo. The design is explicit about this ("global notes lower confidence
 only"). The confidence-lowering happens inside the comparator's existing
 ``unresolved_node`` evidence contribution, not here.
 
@@ -53,7 +53,7 @@ def _notes_explaining(
     if table is None:
         # A finding without a table (broken_chain gap/cycle etc.) is a
         # revision-level claim, not a table-level one — no table-scoped
-        # note can explain it. Only global notes could, and Decision #2
+        # note can explain it. Only global notes could, and by design
         # excludes those from demotion.
         return []
     table_notes = taint.get(table, [])

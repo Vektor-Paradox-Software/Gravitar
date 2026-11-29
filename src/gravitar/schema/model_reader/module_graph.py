@@ -1,12 +1,12 @@
-"""SPEC-17 S1 §6.2 — the parsed-module graph.
+"""The parsed-module graph.
 
 Holds the per-file ``ModuleSyms`` plus the inter-module edges derived
 from each file's imports. Cycle detection breaks and emits a
-scoped note (SPEC §5.2 "conditional" / §6.2 Phase 2) rather than
+scoped note rather than
 hanging.
 
 The reader builds this once per run, before touching class graphs
-or columns; S3+ consume it when linearizing MROs across files.
+or columns; later passes use it when linearizing MROs across files.
 """
 
 from __future__ import annotations
@@ -54,7 +54,7 @@ def build_module_graph(files: list[SourceFile]) -> ModuleGraph:
     cycles = _find_cycles(graph.modules)
     for cycle in cycles:
         graph.cycles.append(cycle)
-        # SPEC §6.2 Phase 2: cycle note scoped to the first module in
+        # Cycle note scoped to the first module in
         # the cycle (its file is the one the reviewer will open first).
         graph.notes.append(
             make_unresolved(
@@ -118,7 +118,7 @@ def _find_cycles(modules: dict[str, ModuleSyms]) -> list[list[str]]:
 
 
 def expand_star_import(target_module: str, graph: ModuleGraph) -> list[str] | None:
-    """SPEC §5.2 F-20: resolve ``from X import *`` through a literal
+    """Resolve ``from X import *`` through a literal
     ``__all__``. Returns the list of names, or ``None`` if the target
     module isn't in the graph OR has no literal ``__all__`` (reader
     emits a scoped note upstream when that happens)."""

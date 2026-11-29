@@ -14,8 +14,8 @@ attach it to a live model or database (verified empirically — plain
 **Trust boundary (R16d).** Django migration files are *imported* — Python
 module execution, not AST walking. Any import-time side effects a migration
 file carries will run under Gravitar. That's the same trust boundary as the
-import-based model loader (R15 will remove it); for now, run Gravitar only on
-code you'd be willing to execute anyway. On fork PR CI (R13), this is the
+import-based model loader ; for now, run Gravitar only on
+code you'd be willing to execute anyway. On fork PR CI, this is the
 reason to require a sandbox.
 
 Scoped to a single Django app (Non-goals: "not full Django ORM/migration
@@ -26,7 +26,7 @@ recognized as known-inert — Gravitar's `Schema` has no index concept, same as
 Alembic's `op.create_index` today. Everything
 else — `RunSQL`, `RunPython`, `SeparateDatabaseAndState`, custom plugin ops
 — produces an `Unresolved` note rather than vanishing silently (R16a; the
-transparency contract T1).
+transparency contract).
 """
 
 from __future__ import annotations
@@ -71,7 +71,7 @@ def parse_migration_file(path: Path, app_label: str) -> Revision:
         if resolved is not None:
             operations.append(resolved)
         elif isinstance(django_op, _KNOWN_INERT_DJANGO_OPS):
-            # SPEC-12 Amendment Scenario E: known-inert ops are counted
+            # known-inert ops are counted
             # separately so the "nothing silently dropped" accounting
             # identity holds — an AddIndex that correctly produces no
             # Operation and no note must still be representable in the
@@ -91,9 +91,9 @@ def parse_migration_file(path: Path, app_label: str) -> Revision:
 def parse_migrations_dir(migrations_dir: Path, app_label: str) -> list[Revision]:
     """Parse every migration file in a Django app's migrations/ directory.
 
-    R16c (per-file isolation, parallel to Alembic's R11): a file that raises
+    Per-file isolation, as for Alembic: a file that raises
     on load becomes a `parse_error` note on a placeholder Revision; the
-    whole run continues against the remaining files. Pre-R16 one broken
+    whole run continues against the remaining files. Previously one broken
     file bombed the whole analysis (the same failure mode as the Alembic
     parser had).
     """
@@ -149,7 +149,7 @@ def _resolve_field(name: str, field: Any) -> ColumnSpec:
 # R16a: Django operation classes that correctly perform no column-shape
 # change — Gravitar's Schema doesn't model what they do (indexes, constraints,
 # model-only options), so there's nothing to apply AND nothing to flag. Silent
-# on purpose; the transparency invariant (T1) only forbids silent drops of
+# on purpose; the transparency invariant only forbids silent drops of
 # ops Gravitar *could* have known it couldn't handle.
 _KNOWN_INERT_DJANGO_OPS: tuple[type, ...] = tuple(
     cls
@@ -225,7 +225,7 @@ def _resolve_operation(
             nullable=spec.nullable,
         )
 
-    # R16b: RenameField/RenameModel/AlterModelTable. Pre-R16 these were
+    # RenameField/RenameModel/AlterModelTable. Previously these were
     # dropped — a renamed field read as a false missing+orphan pair.
     if isinstance(op, django_ops.RenameField):
         return Operation(

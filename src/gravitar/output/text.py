@@ -52,7 +52,7 @@ def _description_lines(finding: DriftFinding) -> list[str]:
 
 
 def _effective_tier(finding: DriftFinding) -> str:
-    """What tier a finding actually counts as, after R3's demotion. T3: demoted
+    """What tier a finding actually counts as, after demotion. Demoted
     findings render under their demoted tier (and the "review" marker), not
     under their original severity."""
     if finding["kind"] in ("review", "indeterminate"):
@@ -76,7 +76,7 @@ def _render_finding(finding: DriftFinding, no_color: bool, baselined: bool = Fal
         lines.append(_color(suggestion, _DIM, no_color))
     id_line = f"{_DETAIL_INDENT}id: {finding_id(finding)}"
     lines.append(_color(id_line, _DIM, no_color))
-    # T3: demotion is always shown. The original severity and the note IDs
+    # demotion is always shown. The original severity and the note IDs
     # that explain the demotion are visible to the reader, never silent.
     if finding["kind"] == "review" and finding["demoted_from"]:
         notes_hint = (
@@ -122,7 +122,7 @@ def _render_note(note: Unresolved, no_color: bool) -> str:
 
 
 def _summary_line(findings: list[DriftFinding]) -> str:
-    """T3: counts per tier. A demoted finding is counted under its *effective*
+    """Counts per tier. A demoted finding is counted under its *effective*
     tier (review), not its original severity."""
     errors = sum(1 for f in findings if _effective_tier(f) == "error")
     warnings = sum(1 for f in findings if _effective_tier(f) == "warning")
@@ -137,7 +137,7 @@ def _summary_line(findings: list[DriftFinding]) -> str:
 
 
 def _coverage_line(coverage: Coverage) -> str:
-    """T4: coverage line on every run. Zero revisions is a tool error reported
+    """Coverage line on every run. Zero revisions is a tool error reported
     by the caller, not a clean pass."""
     return (
         f"coverage: {coverage['revisions_fully_resolved']}/{coverage['revisions_total']} "

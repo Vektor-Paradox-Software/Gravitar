@@ -117,7 +117,7 @@ def _raw_sql_finding(
 ) -> DriftFinding:
     """Build a warning finding for raw SQL Gravitar can't apply (unknown
     pattern, or ``op.execute(variable)`` where ``line`` is still useful as
-    the fingerprint tiebreaker). SPEC-16 amendment R12 passes the statement's
+    the fingerprint tiebreaker). Raw SQL classification passes the statement's
     source line through so multiple raw-SQL findings in one revision no
     longer collide on the same ``finding_id``.
     """
@@ -435,7 +435,7 @@ def _apply_operations(
     return schema
 
 
-# SPEC-16 amendment R12: statements that cannot modify schema state. If
+# statements that cannot modify schema state. If
 # op.execute() runs one of these, there's nothing for Gravitar to apply, nothing
 # for anyone to review — classify as inert, emit no finding and no note.
 _INERT_SQL_PREFIXES = (
@@ -467,7 +467,7 @@ def _is_inert_sql(sql: str) -> bool:
 def _apply_operations_with_raw_sql(
     order: list[str], by_id: dict[str, Revision], initial_schema: Schema | None = None
 ) -> tuple[Schema, list[DriftFinding], list[Unresolved], list[UnresolvedAddition]]:
-    """SPEC-16 amendment R12: interleaves raw-SQL classification with ordinary
+    """Interleaves raw-SQL classification with ordinary
     op replay in revision order. A recognizable DDL raw SQL op mutates the
     schema state alongside native ops; an inert DML statement emits nothing;
     a dynamic ``op.execute(variable)`` becomes a note; an unrecognized DDL
@@ -541,7 +541,7 @@ def _handle_raw_sql(
     findings: list[DriftFinding],
     notes: list[Unresolved],
 ) -> None:
-    """R12 raw-SQL classification. Four branches:
+    """Raw-SQL classification. Four branches:
     1. ``op.execute(variable)`` — dynamic, emits a note scoped globally.
     2. Inert DML/PRAGMA/control statement — no finding, no note.
     3. Recognizable DDL whose pattern Gravitar can replay — apply to
@@ -591,7 +591,7 @@ def _apply_recovered_ddl(
     column_name = matched.column
     if matched.pattern_id == "sql:add_column":
         # ADD COLUMN on a known table is clean; on an unknown table it's
-        # orphaned_reference. We don't know the type here (R12 doesn't
+        # orphaned_reference. We don't know the type here (this step doesn't
         # parse column type out of raw SQL) — mark unknown so comparator
         # emits an unknown_type if the model declares one.
         if table_name not in schema:
@@ -651,11 +651,11 @@ class UnresolvedAddition:
 
 @dataclass
 class MigrationResult:
-    """SPEC-16 v1.0 §4. Everything the comparator and output stages need from
-    one migration tree, in one struct. ``taint`` is the fast lookup for R3's
+    """Everything the comparator and output stages need from
+    one migration tree, in one struct. ``taint`` is the fast lookup for the demotion step's
     severity policy (``taint[table]`` is "all notes scoped to this table");
     ``global_notes`` is the ``tables=None`` subset that lowers overall
-    confidence but doesn't demote any single finding (amendment Decision #2).
+    confidence but doesn't demote any single finding (by design).
     """
 
     schema: Schema
@@ -672,7 +672,7 @@ def build_migration_result(
 ) -> MigrationResult:
     """Full-fidelity version of :func:`build_migration_schema`: returns the
     schema and findings as before, plus the aggregated unresolved notes,
-    per-table taint, and coverage counts (SPEC-16 v1.0 §4 / R7).
+    per-table taint, and coverage counts.
     """
     by_id: dict[str, Revision] = {r.revision: r for r in revisions if r.revision is not None}
 
@@ -681,8 +681,8 @@ def build_migration_result(
     children: dict[str, list[str]] = defaultdict(list)
 
     # Collect notes from EVERY revision, including the revision=None ones
-    # that R11's fault isolation produces for unparseable files. Dropping
-    # those here would reintroduce exactly the silent failure R11 fixes.
+    # that per-file fault isolation produces for unparseable files. Dropping
+    # those here would reintroduce exactly the silent failure that isolation fixes.
     for rev in revisions:
         notes.extend(rev.notes)
         for op in rev.operations:
@@ -717,7 +717,7 @@ def build_migration_result(
         }
         findings.extend(_disagreement_findings(heads, head_schemas))
 
-    # SPEC-16 amendment R12: interleave non-execute ops and recognizable raw
+    # interleave non-execute ops and recognizable raw
     # SQL into one pass so recovered DDL actually updates schema state
     # (previously raw SQL only produced findings, never applied).
     schema, raw_sql_findings, raw_sql_notes, additions = _apply_operations_with_raw_sql(
@@ -772,7 +772,7 @@ def build_migration_result(
 def _build_taint(
     notes: list[Unresolved],
 ) -> tuple[dict[str, list[Unresolved]], list[Unresolved]]:
-    """SPEC-16 v1.0 §4. A note with tables=None is "global"; a note with
+    """A note with tables=None is "global"; a note with
     tables set adds this note to taint[t] for each t it names."""
     taint: dict[str, list[Unresolved]] = defaultdict(list)
     global_notes: list[Unresolved] = []
@@ -789,9 +789,9 @@ def _compute_coverage(
     revisions: list[Revision], by_id: dict[str, Revision], notes: list[Unresolved]
 ) -> Coverage:
     """A revision counts as 'skipped' if the file produced a parse_error note
-    (R11 couldn't even read it as Python; its ``revision`` is None and
+    (It couldn't even read it as Python; its ``revision`` is None and
     ``source_file`` is all we have), 'partial' if any other note is scoped
-    to it, and 'fully_resolved' otherwise. Amendment T4.
+    to it, and 'fully_resolved' otherwise.
     """
     skipped_files = {note["source"]["file"] for note in notes if note["reason"] == "parse_error"}
     partial_revisions = {
@@ -814,7 +814,7 @@ def _compute_coverage(
 def build_migration_schema(revisions: list[Revision]) -> tuple[Schema, list[DriftFinding]]:
     """Backward-compatible thin wrapper around :func:`build_migration_result`.
     Existing callers (direct test imports) keep working; new code should
-    prefer the richer result. SPEC-16 v1.0 §4 explicitly keeps this signature
+    prefer the richer result. This signature is kept
     unchanged for the migration period.
     """
     result = build_migration_result(revisions)

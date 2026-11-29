@@ -1,16 +1,11 @@
-"""SPEC-17 static model reader. Read SQLAlchemy models without
+"""Static model reader. Read SQLAlchemy models without
 importing or executing project code.
 
-Current state (S0 + S1): the package exposes ``read_models`` with the
-stable surface. S0 defers Schema production to the import-based
-loader so the differential harness has a target. S1 adds a parallel
-AST pre-pass (``build_module_graph``) that produces a
-``ModuleGraph`` without ever importing project code — S3+ will
-read columns off this graph instead of the import loader.
-
-The spec is explicit (§13 Decision 1): once S7 lands, the default
-reader flips to ``static`` and the import reader becomes opt-in via
-``models.reader: import`` or ``--trust-project-code``.
+The package exposes ``read_models``. An AST pre-pass
+(``build_module_graph``) produces a ``ModuleGraph`` without importing
+project code, and columns are read off that graph. The import-based
+loader remains the default reader used by ``gravitar check``; the
+differential tests compare the two.
 """
 
 from __future__ import annotations
@@ -48,7 +43,7 @@ __all__ = [
 
 @dataclass(frozen=True)
 class ModelCoverage:
-    """SPEC-17 §6.1 ModelCoverage. Feeds the R7 coverage line's model
+    """ModelCoverage. Feeds the coverage line's model
     side: "Models: N/M classes fully resolved · K with notes · S skipped"."""
 
     classes_total: int = 0
@@ -61,14 +56,14 @@ class ModelCoverage:
 
 @dataclass
 class ModelResult:
-    """SPEC-17 §6.1. The reader returns the canonical ``Schema`` the
+    """The reader returns the canonical ``Schema`` the
     rest of the pipeline already consumes, plus notes and coverage.
     ``reader`` is "static" | "import" | "auto"; provenance surfaces in
-    findings per §7 so feedback keyed by pattern can separate the two
+    findings so feedback keyed by pattern can separate the two
     readers' false-positive profiles.
 
-    S1 adds ``module_graph`` — the parsed-AST view that S3+ will
-    consume. It's populated on every call (even when ``reader`` is
+    ``module_graph`` is the parsed-AST view the reader
+    consumes. It's populated on every call (even when ``reader`` is
     the import stub) so downstream tooling can inspect what the
     static reader *would* see.
     """
@@ -82,14 +77,13 @@ class ModelResult:
 
 @dataclass(frozen=True)
 class ReaderConfig:
-    """SPEC-17 §9 config shape. ``packages`` + ``source_roots`` locate
+    """Config shape. ``packages`` + ``source_roots`` locate
     model modules without importing them; ``bases`` is an optional
     explicit list of declarative-base names (Flask-SQLAlchemy
-    ``db.Model``, etc); ``type_map`` is shared with R13.
+    ``db.Model``, etc); ``type_map`` is shared with the migration side.
 
-    S0 only reads ``packages`` (passed through to the stub) and
-    ``base_classes`` (same, forwarded to the import loader when it's
-    the stub). S8 wires the full config.
+    ``packages`` and ``base_classes`` are also forwarded to the
+    import loader when it is the reader in use.
     """
 
     packages: tuple[str, ...] = ()
@@ -100,14 +94,14 @@ class ReaderConfig:
 
 
 def read_models(config: ReaderConfig) -> ModelResult:
-    """SPEC-17 S0–S3: build Schema from the AST without importing
+    """Build Schema from the AST without importing
     project code. Each mapped class's columns are collected over its
     full MRO so mixin columns are attributed; the first binding of a
     given key wins (Python attribute precedence).
 
-    S4+ will handle computed table names, inheritance kinds, and
-    MetaData grouping. S3's limit: literal ``__tablename__`` only;
-    classes without one are skipped with a scoped note.
+    Limits: literal ``__tablename__`` only (classes without one are
+    skipped with a scoped note); computed table names, inheritance
+    kinds and MetaData grouping are not handled.
     """
     import ast
 
@@ -115,12 +109,12 @@ def read_models(config: ReaderConfig) -> ModelResult:
     source_roots = list(config.source_roots) or [Path(".")]
     files, parse_errors = collect_model_files(source_roots, list(config.packages))
 
-    # S1 side pass + S2 class graph.
+    # Module graph, then class graph.
     module_graph = build_module_graph(files)
     module_graph.notes = parse_errors + module_graph.notes
     class_graph = build_class_graph(module_graph)
 
-    # Per-module Annotated-alias tables + S5 type contexts, built once.
+    # Per-module Annotated-alias tables + type contexts, built once.
     from gravitar.schema.model_reader.columns import AnnotationInfo
 
     alias_maps: dict[str, dict[str, AnnotationInfo]] = {}
@@ -152,7 +146,7 @@ def read_models(config: ReaderConfig) -> ModelResult:
         table_name = _resolve_literal_tablename(info, file_asts)
         if table_name is None:
             skipped += 1
-            continue  # S4 will handle computed names
+            continue  # computed table names are not handled
 
         decls = _collect_mro_columns(info, class_graph, file_asts, alias_maps)
         if not decls:
@@ -199,7 +193,7 @@ def read_models(config: ReaderConfig) -> ModelResult:
 
 
 def _resolve_literal_tablename(info, file_asts) -> str | None:  # type: ignore[no-untyped-def]
-    """SPEC-17 S3: literal ``__tablename__`` only. S4 handles
+    """Literal ``__tablename__`` only. Later work handles
     computed names (declared_attr, pure-string evaluator)."""
     import ast
 
@@ -225,8 +219,8 @@ def _resolve_literal_tablename(info, file_asts) -> str | None:  # type: ignore[n
 def _collect_mro_columns(info, class_graph, file_asts, alias_maps) -> list[ColumnDecl]:  # type: ignore[no-untyped-def]
     """Walk the class's MRO from most-base to most-derived so later
     (more-derived) classes can override earlier ones. Mixin columns
-    are attributed to their origin class, which S7 will use for the
-    SARIF physical location."""
+    are attributed to their origin class, which can be used for a
+    finding's source location."""
     import ast
 
     mro = info.mro or [info.qualname]

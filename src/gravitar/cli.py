@@ -99,7 +99,7 @@ def init_cmd() -> None:
 def _analyze_tree(
     tree: TreeConfig, repo_path: Path
 ) -> tuple[list[DriftFinding], list[Unresolved], Coverage, int, int]:
-    """SPEC-16 R10 (full): run the full parse → compare → demote → recalibrate
+    """Run the full parse → compare → demote → recalibrate
     pipeline against ONE tree, returning (findings, notes, coverage,
     tables_analyzed, columns_analyzed). The caller aggregates across trees.
 
@@ -154,7 +154,7 @@ def _analyze_tree(
 
 
 def _merge_coverage(coverages: list[Coverage]) -> Coverage:
-    """SPEC-16 R10 (full): across trees, coverage sums per-field. A clean
+    """Across trees, coverage sums per-field. A clean
     repo of two trees with 10 revisions each shows revisions_total=20."""
     merged = Coverage(
         revisions_total=0,
@@ -172,8 +172,8 @@ def _merge_coverage(coverages: list[Coverage]) -> Coverage:
 
 def _load_django(app_path: str) -> tuple[Schema, Path, str]:
     """Load a Django app's model schema, and resolve its migrations directory
-    and app_label for the migration-parsing step that follows (SPEC-
-    GENERALIZATION-ENGINE.md Section 4). Deferred import: a pure-Alembic
+    and app_label for the migration-parsing step that follows.
+    Deferred import: a pure-Alembic
     install never needs the 'django' package at all.
     """
     try:
@@ -311,7 +311,7 @@ def check_cmd(
         want_sarif = effective_format == "sarif"
         want_github = effective_format == "github"
 
-        # SPEC-16 R13 (full): install the user-provided custom-type map
+        # install the user-provided custom-type map
         # for every parser + model-loader call made under this scope. The
         # map is read via a ContextVar inside normalize_type/normalize_ast_type
         # so handlers don't need to thread it through every signature.
@@ -323,7 +323,7 @@ def check_cmd(
                     _emit_error(str(e), want_json)
                     sys.exit(EXIT_ANALYSIS_ERROR)
                 except Exception as e:
-                    # Per-tree parse errors (R11) are already notes inside the tree;
+                    # Per-tree parse errors are already notes inside the tree;
                     # anything bubbling up to here is a genuinely fatal failure
                     # (bad .ini, unreadable versions dir, un-importable models).
                     _emit_error(f"analysis error: {e}", want_json)
@@ -351,7 +351,7 @@ def check_cmd(
     )
     merged_coverage = _merge_coverage(all_coverages)
 
-    # SPEC-16 R14 (remainder): baseline/ratchet. If a baseline file exists
+    # baseline/ratchet. If a baseline file exists
     # and --no-baseline wasn't passed, partition findings into "baselined"
     # (already-known drift that doesn't fail CI) and "new" (unseen drift
     # that does). --show-all keeps baselined findings in the output;
@@ -413,10 +413,10 @@ def check_cmd(
         )
     click.echo(output, nl=False)
 
-    # SPEC-16 R14 (remainder): exit code reflects NEW drift only. A baselined
+    # exit code reflects NEW drift only. A baselined
     # finding is pre-existing drift the team has agreed to carry, so it must
     # not fail CI; otherwise ratcheting is impossible. Count by *effective*
-    # tier (after R3 demotion), not raw severity.
+    # tier (after demotion), not raw severity.
     def _is_new(f: DriftFinding) -> bool:
         return baselined_ids is None or compute_finding_id(f) not in baselined_ids
 
@@ -441,7 +441,7 @@ def check_cmd(
         sys.exit(EXIT_INCOMPLETE)
     if warnings and warnings_as_nonzero:
         sys.exit(EXIT_WARNINGS_ONLY)
-    # SPEC-16 Amendment R7 / T5: a clean run with incomplete coverage must
+    # A clean run with incomplete coverage must
     # not look identical to a fully-covered clean run. --strict-coverage is
     # the opt-in gate for CI pipelines that want "no notes" to fail.
     if strict_coverage and all_notes:
@@ -454,7 +454,7 @@ def _analyze_for_feedback(repo_path: Path) -> list[DriftFinding]:
     `feedback confirm`/`dismiss` can locate a finding by id. feedback.sqlite
     stores only ids and pattern_ids (Section 3.1), not full finding data, so the
     finding itself is always looked up fresh against the current repo state
-    rather than cached. SPEC-16 R10 (full): iterates every tree so a
+    rather than cached. It iterates every tree so a
     finding in a plugin/extra tree is still resolvable.
     """
     sys.path.insert(0, str(repo_path))

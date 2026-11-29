@@ -9,11 +9,11 @@ SmallInteger subclass Integer, and Float subclasses Numeric. Each subclass must 
 checked before its base or it will be silently misnormalized as the base type.
 
 Two entry points:
-- ``normalize_type(instance)``: live SA type instance (model side). R13:
+- ``normalize_type(instance)``: live SA type instance (model side). With a custom type map:
   ``TypeDecorator`` subclasses unwrap one layer to ``impl`` before dispatch,
   so a project's custom ``class JSONEncoded(TypeDecorator): impl = JSON``
   resolves to ``json`` rather than ``unknown:JSONEncoded``.
-- ``normalize_ast_type(node)``: AST expression (migration side). R2: handles
+- ``normalize_ast_type(node)``: AST expression (migration side). handles
   bare class references (``sa.Integer``, no parens), passthrough chains
   (``BigInteger().with_variant(...)``), and the uppercase/alias names
   (``VARCHAR``, ``INTEGER``, ``TIMESTAMP``, ``DECIMAL``).
@@ -29,7 +29,7 @@ from typing import Any
 from sqlalchemy import types as sqltypes
 from sqlalchemy.dialects import postgresql
 
-# SPEC-16 R13 (full): a ContextVar lets us thread user-provided custom-type
+# a ContextVar lets us thread user-provided custom-type
 # aliases from the top of ``parse_versions_dir`` / ``load_model_schema``
 # down to every call site of ``normalize_ast_type``/``normalize_type``
 # without changing every signature in between. Set via
@@ -38,7 +38,7 @@ _CURRENT_CUSTOM_TYPES: contextvars.ContextVar[dict[str, str] | None] = contextva
     "gravitar_custom_types", default=None
 )
 
-# SPEC-16 R2 (full): per-file import alias map set by the parser before
+# per-file import alias map set by the parser before
 # walking a revision. Resolves ``from sqlalchemy import String as Str``
 # so a bare ``Str(50)`` in the AST canonicalizes to String before
 # dispatch. Scoped per-file (set via :func:`type_import_aliases_scope`)
@@ -50,7 +50,7 @@ _CURRENT_IMPORT_ALIASES: contextvars.ContextVar[dict[str, str] | None] = context
 
 
 class custom_types_scope:  # noqa: N801 — context-manager class, lowercase like contextlib.*
-    """SPEC-16 R13 (full): set the custom-type map for the duration of a
+    """Set the custom-type map for the duration of a
     ``with`` block. The map is read by ``normalize_type``/``normalize_ast_type``
     when no explicit ``custom_types=`` argument is passed. Nested scopes
     stack (contextvars' token-reset semantics) so a test can override
@@ -80,7 +80,7 @@ def _effective_custom_types(explicit: dict[str, str] | None) -> dict[str, str] |
 
 
 class type_import_aliases_scope:  # noqa: N801 — context manager, lowercase like contextlib.*
-    """SPEC-16 R2 (full): set the per-file import-alias map for the
+    """Set the per-file import-alias map for the
     duration of a ``with`` block. The map lets ``_canonicalize_name``
     resolve ``Str`` → ``String`` when a migration writes
     ``from sqlalchemy import String as Str``."""
@@ -139,7 +139,7 @@ _DISPATCH: list[tuple[type, _Formatter]] = [
     (sqltypes.Float, lambda t: "double precision"),
     (sqltypes.Numeric, _format_numeric),
     (sqltypes.Boolean, lambda t: "boolean"),
-    # SPEC-16 R2: Interval subclasses DateTime — must come before DateTime
+    # Interval subclasses DateTime — must come before DateTime
     # in the dispatch order or an Interval instance resolves to "timestamp".
     (sqltypes.Interval, lambda t: "interval"),
     (sqltypes.DateTime, _format_datetime),
@@ -155,12 +155,12 @@ _DISPATCH: list[tuple[type, _Formatter]] = [
 def normalize_type(t: Any, custom_types: dict[str, str] | None = None) -> str:
     """Normalize a SQLAlchemy type instance to its canonical string representation.
 
-    SPEC-16 Amendment R13: a ``TypeDecorator`` subclass unwraps one layer to
+    a ``TypeDecorator`` subclass unwraps one layer to
     its ``impl`` before dispatch (``class JSONEncoded(TypeDecorator): impl =
     JSON`` resolves to ``json``). ``TypeDecorator.impl`` is a class on the
     class itself but gets instantiated on an instance — handle both.
 
-    SPEC-16 R13 (full): ``custom_types`` is the user-provided project-local
+    ``custom_types`` is the user-provided project-local
     type map from ``.gravitar.yml``. When a type doesn't resolve through the
     built-in dispatch, the class's ``__name__`` is looked up in
     ``custom_types`` before falling to ``unknown:`` — a project that pins
@@ -205,7 +205,7 @@ def normalize_type(t: Any, custom_types: dict[str, str] | None = None) -> str:
     return f"unknown:{class_name}"
 
 
-# SPEC-16 Amendment R2: uppercase/alias names (D3/D4). Migrations in the wild
+# uppercase/alias names. Migrations in the wild
 # write ``sa.VARCHAR``, ``postgresql.TIMESTAMP``, ``sa.INTEGER`` — these are
 # genuine SQLAlchemy types that resolve to the same canonical shape as their
 # proper-case siblings. Mapping here keeps the AST dispatch below honest about
@@ -241,7 +241,7 @@ _TYPE_ALIASES: dict[str, str] = {
     "VARBINARY": "LargeBinary",
 }
 
-# SPEC-16 Amendment R2 (D10): first-positional-ast.Call selection in a
+# First-positional-ast.Call selection in a
 # ``sa.Column(...)`` must skip these — they're constraints, defaults, or
 # generators that happen to be ast.Call nodes but aren't the column *type*.
 NON_TYPE_CALL_NAMES: frozenset[str] = frozenset(
@@ -259,7 +259,7 @@ NON_TYPE_CALL_NAMES: frozenset[str] = frozenset(
     }
 )
 
-# R2: ``BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql")``
+# ``BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql")``
 # resolves to the receiver's base type on dialects other than the variant.
 # ``.evaluates_none()`` and ``.copy()`` are similar passthroughs. The resolver
 # unwraps as many of these as it finds, then dispatches on the inner node.
@@ -279,8 +279,8 @@ def _call_type_name(node: ast.Call) -> str | None:
 
 
 def _bare_type_name(node: ast.expr) -> str | None:
-    """R2: the identifier for a class-form reference — ``sa.Integer`` or just
-    ``Integer`` with no parentheses. Pre-R2 these resolved to ``unknown:...``
+    """The identifier for a class-form reference — ``sa.Integer`` or just
+    ``Integer`` with no parentheses. Previously these resolved to ``unknown:...``
     because the dispatch only handled ``ast.Call``."""
     if isinstance(node, ast.Attribute):
         return node.attr
@@ -290,7 +290,7 @@ def _bare_type_name(node: ast.expr) -> str | None:
 
 
 def _unwrap_passthroughs(node: ast.expr) -> ast.expr:
-    """R2: unwrap ``.with_variant(...)``, ``.evaluates_none(...)``, and
+    """Unwrap ``.with_variant(...)``, ``.evaluates_none(...)``, and
     ``.copy()`` chains to their receiver. ``BigInteger().with_variant(X,
     "mysql")`` becomes ``BigInteger()``; the receiver is what counts for
     the canonical type on this dialect."""
@@ -323,9 +323,9 @@ def _literal_call_args(node: ast.Call) -> tuple[list[Any], dict[str, Any]]:
 
 def _canonicalize_name(type_name: str) -> str:
     """Canonicalize a type name through:
-    1. SPEC-16 R2 import aliases (``from sqlalchemy import String as Str``
+    1. Import aliases (``from sqlalchemy import String as Str``
        → ``Str`` canonicalizes to ``String``).
-    2. SPEC-16 R2 subset uppercase aliases (``VARCHAR`` → ``String``).
+    2. Uppercase aliases (``VARCHAR`` → ``String``).
 
     Import aliases apply first so a user's own name wins over a built-in
     alias collision (unlikely in practice but defined behavior)."""
@@ -391,14 +391,14 @@ def normalize_ast_type(node: ast.expr, custom_types: dict[str, str] | None = Non
 
     Accepts both forms:
     - **Call form**: ``sa.String(50)``, ``Numeric(10, 2)``, ``Enum("a", "b")``.
-    - **Class form** (R2): ``sa.Integer`` or bare ``Integer`` — no parentheses.
-    - **Passthrough chain** (R2): ``BigInteger().with_variant(X, "mysql")``
+    - **Class form**: ``sa.Integer`` or bare ``Integer`` — no parentheses.
+    - **Passthrough chain**: ``BigInteger().with_variant(X, "mysql")``
       unwraps to ``BigInteger()``.
-    - **Alias/uppercase names** (R2): ``VARCHAR``, ``INTEGER``, ``TIMESTAMP``,
+    - **Alias/uppercase names**: ``VARCHAR``, ``INTEGER``, ``TIMESTAMP``,
       ``DECIMAL`` etc. map to the canonical camelcase name through
       ``_TYPE_ALIASES`` before dispatch.
 
-    SPEC-16 R13 (full): ``custom_types`` is consulted BEFORE dispatch so a
+    ``custom_types`` is consulted BEFORE dispatch so a
     user-pinned name (``JsonBlob``) wins over the resolver's own
     ``unknown:`` fallback and over any accidental alias collision.
     """

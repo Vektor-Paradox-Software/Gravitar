@@ -1,4 +1,4 @@
-"""GitHub Actions annotations formatter. SPEC-16 Amendment R14 (remainder).
+"""GitHub Actions annotations formatter.
 
 Emits GitHub Actions `workflow commands`_ (``::error``, ``::warning``,
 ``::notice``) — the single-line format GitHub's log parser picks up and
@@ -7,7 +7,7 @@ line per finding. Baselined findings are rendered as ``::notice`` when
 ``--show-all`` is active and skipped otherwise, so a CI with
 ``continue-on-error: false`` doesn't trip on known drift.
 
-Format mapping (SPEC-16 §B tier/kind semantics):
+Format mapping:
 
 - ``kind="fail"`` + ``severity="error"``   → ``::error``
 - ``kind="fail"`` + ``severity="warning"`` → ``::warning``

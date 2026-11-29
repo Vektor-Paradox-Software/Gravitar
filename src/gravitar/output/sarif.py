@@ -1,4 +1,4 @@
-"""SARIF 2.1.0 output formatter. SPEC-16 Amendment R14.
+"""SARIF 2.1.0 output formatter.
 
 SARIF (Static Analysis Results Interchange Format, OASIS 2.1.0) is the
 format GitHub Code Scanning, Azure DevOps, and most CI dashboards
@@ -96,7 +96,7 @@ _RULES: list[dict[str, Any]] = [
 
 
 def _result_level(finding: DriftFinding) -> str:
-    """SARIF 2.1.0 ``level`` field. R3-demoted findings land on ``note``;
+    """SARIF 2.1.0 ``level`` field. Demoted findings land on ``note``;
     everything else maps straight from the finding's severity."""
     if finding["kind"] == "review":
         return "note"
@@ -211,7 +211,7 @@ def format_sarif(
     for ``gh api repos/O/R/code-scanning/sarifs`` upload or any OASIS-
     compliant consumer.
 
-    SPEC-16 R14 (remainder): when ``baselined_ids`` is provided, each
+    when ``baselined_ids`` is provided, each
     result carries SARIF's ``baselineState`` (``"unchanged"`` for a
     baselined finding, ``"new"`` otherwise) so GitHub Code Scanning
     styles pre-existing drift differently from new drift.
