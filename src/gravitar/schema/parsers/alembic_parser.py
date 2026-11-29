@@ -9,6 +9,7 @@ DSL-agnostic `Operation` (plain values, not `ast.expr`) at parse time, so
 from __future__ import annotations
 
 import ast
+import copy
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -517,7 +518,7 @@ class _ExpressionHelperInliner(ast.NodeTransformer):
             return node
         ret = helper.body[-1]
         assert isinstance(ret, ast.Return) and ret.value is not None
-        expr = ast.parse(ast.unparse(ret.value), mode="eval").body
+        expr = copy.deepcopy(ret.value)
 
         class _Bind(ast.NodeTransformer):
             def visit_Name(self, name: ast.Name) -> ast.expr:  # noqa: N802
@@ -804,11 +805,9 @@ def _rewrite_body(body: list[ast.stmt], var: str, literal: str) -> list[ast.stmt
     rewriter = _Rewriter()
     out: list[ast.stmt] = []
     for stmt in body:
-        # Deep-copy via ast.parse+unparse would be heavy; NodeTransformer
-        # mutates in place. Since we're walking the resulting body and
-        # not reusing the original tree afterwards, in-place is fine for
-        # a one-shot run of the parser.
-        new_stmt = rewriter.visit(ast.parse(ast.unparse(stmt)).body[0])
+        # A deep copy per unrolled item: the NodeTransformer mutates in
+        # place, and copying keeps the original line numbers.
+        new_stmt = rewriter.visit(copy.deepcopy(stmt))
         ast.fix_missing_locations(new_stmt)
         out.append(new_stmt)
     return out
@@ -865,7 +864,9 @@ def _inline_helper(
             continue
 
     rewriter = _ConstFoldRewriter(bindings)
-    inlined_body = [rewriter.visit(ast.parse(ast.unparse(stmt)).body[0]) for stmt in helper.body]
+    # Deep copies keep the helper's own line numbers, so notes and
+    # findings from inlined code point at the line that produced them.
+    inlined_body = [rewriter.visit(copy.deepcopy(stmt)) for stmt in helper.body]
     for stmt in inlined_body:
         ast.fix_missing_locations(stmt)
 
