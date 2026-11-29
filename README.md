@@ -47,8 +47,8 @@ fully confident; shown and tracked but doesn't fail CI).
 
 ## What it deliberately doesn't do
 
-No live database connection, no auto-fix, no LLM calls, no database other than
-PostgreSQL. These are v1 scope boundaries, not oversights. SQLAlchemy +
+No required database connection (the optional `--live-db-url` check is read-only
+and off by default), no auto-fix, no LLM calls, no database other than PostgreSQL. These are v1 scope boundaries, not oversights. SQLAlchemy +
 Alembic is the primary, fully-featured path; Django is supported on a
 deliberately bounded subset (see [docs/configuration.md](docs/configuration.md)'s
 `django` section) as a proof that the underlying comparator generalizes beyond
