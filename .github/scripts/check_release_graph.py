@@ -35,12 +35,17 @@ Rules enforced:
    job-level ``if:``.
 6. Workflow-level permissions are empty and only ``publish`` can request an
    OIDC token (``id-token: write``).
+7. Artifact integrity: ``build`` exposes the SHA-256 list of what it built
+   as a job output, and in ``publish`` the steps run in this order:
+   download the artifact, verify it against that output with
+   ``sha256sum --strict --check``, then the PyPI publish action, last.
 """
 
 from __future__ import annotations
 
 import re
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +55,9 @@ REQUIRED = ("tests", "security", "build")
 BUILD_REQUIRES = ("tests", "security")
 SWALLOW_PATTERNS = ("|| true", "||true", "|| :", "set +e", "exit 0")
 STATUS_FUNCTIONS = ("always(", "failure(", "cancelled(", "success(", "!")
+PYPI_ACTION = "pypa/gh-action-pypi-publish@"
+DOWNLOAD_ACTION = "actions/download-artifact@"
+HASH_OUTPUT = "needs.build.outputs.sha256"
 _RESULT_TERM = re.compile(r"needs\.([A-Za-z0-9_-]+)\.result\s*==\s*'success'")
 
 
@@ -122,6 +130,42 @@ def _check_steps(where: str, steps: list[dict[str, Any]], problems: list[str]) -
                 problems.append(f"{label} run swallows failures with {pattern!r}")
 
 
+def _check_artifact_integrity(jobs: dict[str, Any], problems: list[str]) -> None:
+    outputs = jobs["build"].get("outputs") or {}
+    if "steps.hashes.outputs.sha256" not in str(outputs.get("sha256", "")):
+        problems.append("build does not expose outputs.sha256 from its hashes step")
+    build_ids = {step.get("id") for step in jobs["build"].get("steps") or []}
+    if "hashes" not in build_ids:
+        problems.append("build has no step with id: hashes")
+
+    steps = jobs["publish"].get("steps") or []
+
+    def first(predicate: Callable[[dict[str, Any]], bool]) -> int | None:
+        return next((i for i, step in enumerate(steps) if predicate(step)), None)
+
+    download = first(lambda st: str(st.get("uses", "")).startswith(DOWNLOAD_ACTION))
+    verify = first(
+        lambda st: (
+            HASH_OUTPUT in str(st.get("env", ""))
+            and "sha256sum --strict --check" in str(st.get("run", ""))
+        )
+    )
+    publish = first(lambda st: str(st.get("uses", "")).startswith(PYPI_ACTION))
+    if download is None:
+        problems.append("publish does not download the build artifact")
+    if verify is None:
+        problems.append(f"publish has no step that checks the artifact against {HASH_OUTPUT}")
+    if publish is None:
+        problems.append("publish has no PyPI publish step")
+    if None in (download, verify, publish):
+        return
+    assert download is not None and verify is not None and publish is not None
+    if not download < verify < publish:
+        problems.append("publish must download, then verify hashes, then publish, in that order")
+    if publish != len(steps) - 1:
+        problems.append("the PyPI publish step must be the last step of publish")
+
+
 def check(root: Path) -> list[str]:
     workflows = root / ".github" / "workflows"
     release = _load(workflows / "release.yml")
@@ -143,6 +187,7 @@ def check(root: Path) -> list[str]:
         problems.append(f"build does not need {sorted(set(BUILD_REQUIRES) - build_needs)}")
     chain = _closure(jobs, "publish")
     _check_publish_condition(publish, problems)
+    _check_artifact_integrity(jobs, problems)
 
     for name in sorted(chain | {"publish"}):
         job = jobs[name]

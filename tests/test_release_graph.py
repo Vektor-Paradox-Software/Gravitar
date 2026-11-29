@@ -170,7 +170,41 @@ MUTATIONS: dict[str, tuple[Mutation, str]] = {
         ),
         "non-local workflow",
     ),
+    # Artifact integrity (F6).
+    "hash_verification_removed": (
+        lambda r: _edit(
+            r,
+            "release.yml",
+            "sha256sum --strict --check",
+            "true --strict --check",
+        ),
+        "no step that checks the artifact",
+    ),
+    "build_hash_output_removed": (
+        lambda r: _edit(
+            r,
+            "release.yml",
+            "      sha256: ${{ steps.hashes.outputs.sha256 }}\n",
+            "",
+        ),
+        "build does not expose outputs.sha256",
+    ),
+    "publish_before_verification": (
+        lambda r: _move_publish_before_verify(r),
+        "in that order",
+    ),
 }
+
+
+def _move_publish_before_verify(root: Path) -> None:
+    path = root / ".github" / "workflows" / "release.yml"
+    text = path.read_text(encoding="utf-8")
+    start = text.index("      - uses: pypa/gh-action-pypi-publish@")
+    publish_step = text[start:]
+    text = text[:start].rstrip("\n") + "\n"
+    marker = "      # Upload exactly what the build job built"
+    text = text.replace(marker, publish_step.rstrip("\n") + "\n\n" + marker, 1)
+    path.write_text(text, encoding="utf-8")
 
 
 @pytest.mark.parametrize("name", sorted(MUTATIONS))
@@ -191,3 +225,72 @@ def test_command_line_exit_codes(tmp_path: Path) -> None:
     MUTATIONS["publish_if_always"][0](root)
     assert checker.main(["check_release_graph.py", str(root)]) == 1
     assert checker.main(["check_release_graph.py", str(tmp_path / "missing")]) == 1
+
+
+# --- The publish job's hash check, executed (F6) ------------------------------
+
+
+def _verify_script() -> str:
+    release = checker._load(ROOT / ".github" / "workflows" / "release.yml")
+    for step in release["jobs"]["publish"]["steps"]:
+        if "sha256sum --strict --check" in str(step.get("run", "")):
+            return str(step["run"])
+    raise AssertionError("no verification step in publish")
+
+
+def _dist(tmp_path: Path) -> tuple[Path, str]:
+    import hashlib
+
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "gravitar-9.9.9.tar.gz").write_bytes(b"sdist bytes")
+    (dist / "gravitar-9.9.9-py3-none-any.whl").write_bytes(b"wheel bytes")
+    lines = [
+        f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}" for p in sorted(dist.iterdir())
+    ]
+    return dist, "\n".join(lines) + "\n"
+
+
+def _run_verify(tmp_path: Path, expected: str) -> int:
+    import os
+    import subprocess
+
+    env = {**os.environ, "EXPECTED_SHA256": expected, "RUNNER_TEMP": str(tmp_path)}
+    return subprocess.run(
+        ["bash", "-c", _verify_script()], cwd=tmp_path, env=env, capture_output=True
+    ).returncode
+
+
+def test_matching_artifacts_pass_verification(tmp_path: Path) -> None:
+    _, expected = _dist(tmp_path)
+    assert _run_verify(tmp_path, expected) == 0
+
+
+def test_tampered_artifact_blocks_publishing(tmp_path: Path) -> None:
+    dist, expected = _dist(tmp_path)
+    (dist / "gravitar-9.9.9-py3-none-any.whl").write_bytes(b"substituted wheel")
+    assert _run_verify(tmp_path, expected) != 0
+
+
+def test_extra_artifact_blocks_publishing(tmp_path: Path) -> None:
+    dist, expected = _dist(tmp_path)
+    (dist / "gravitar-9.9.8.tar.gz").write_bytes(b"older release")
+    assert _run_verify(tmp_path, expected) != 0
+
+
+def test_missing_artifact_blocks_publishing(tmp_path: Path) -> None:
+    dist, expected = _dist(tmp_path)
+    (dist / "gravitar-9.9.9.tar.gz").unlink()
+    assert _run_verify(tmp_path, expected) != 0
+
+
+@pytest.mark.parametrize("expected", ["", "   \n", "deadbeef  gravitar-9.9.9.tar.gz\n"])
+def test_missing_or_short_hash_list_blocks_publishing(tmp_path: Path, expected: str) -> None:
+    _dist(tmp_path)
+    assert _run_verify(tmp_path, expected) != 0
+
+
+def test_renamed_artifact_blocks_publishing(tmp_path: Path) -> None:
+    dist, expected = _dist(tmp_path)
+    (dist / "gravitar-9.9.9.tar.gz").rename(dist / "gravitar-9.9.10.tar.gz")
+    assert _run_verify(tmp_path, expected) != 0

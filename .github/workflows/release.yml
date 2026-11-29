@@ -37,6 +37,10 @@ jobs:
     needs: [tests, security]
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      # "sha256  filename" lines for every file in dist/, checked again by
+      # the publish job after it downloads the artifact.
+      sha256: ${{ steps.hashes.outputs.sha256 }}
     permissions:
       contents: read # check out the tagged commit
     steps:
@@ -76,7 +80,16 @@ jobs:
         run: python .github/scripts/check_dist.py dist
 
       - name: Record artifact hashes
-        run: sha256sum dist/* | tee -a "$GITHUB_STEP_SUMMARY"
+        id: hashes
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -- *) > SHA256SUMS
+          tee -a "$GITHUB_STEP_SUMMARY" < SHA256SUMS
+          {
+            echo "sha256<<GRAVITAR_SHA256_EOF"
+            cat SHA256SUMS
+            echo "GRAVITAR_SHA256_EOF"
+          } >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -110,5 +123,31 @@ jobs:
         with:
           name: dist
           path: dist/
+
+      # Upload exactly what the build job built and checked. Fails closed if
+      # the hash list is missing, a file differs, or a file was added or
+      # removed.
+      - name: Verify artifact hashes against the build job
+        env:
+          EXPECTED_SHA256: ${{ needs.build.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${EXPECTED_SHA256//[[:space:]]/}" ]; then
+            echo "::error::the build job reported no artifact hashes"
+            exit 1
+          fi
+          expected="$RUNNER_TEMP/expected.sha256"
+          printf '%s\n' "$EXPECTED_SHA256" | sed '/^[[:space:]]*$/d' > "$expected"
+          if [ "$(wc -l < "$expected")" -ne 2 ]; then
+            echo "::error::expected hashes for exactly one sdist and one wheel"
+            exit 1
+          fi
+          expected_files="$(awk '{print $2}' "$expected" | sort)"
+          actual_files="$(cd dist && find . -mindepth 1 -printf '%P\n' | sort)"
+          if [ "$expected_files" != "$actual_files" ]; then
+            echo "::error::downloaded files differ from the files the build job hashed"
+            exit 1
+          fi
+          (cd dist && sha256sum --strict --check "$expected")
 
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
