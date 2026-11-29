@@ -516,12 +516,13 @@ class _ExpressionHelperInliner(ast.NodeTransformer):
             return node
         bound: dict[str, ast.expr] = dict(zip(params, node.args, strict=False))
         for kw in node.keywords:
-            assert kw.arg is not None
-            bound[kw.arg] = kw.value
+            if kw.arg is not None:
+                bound[kw.arg] = kw.value
         if len(node.args) > len(params) or set(bound) != set(params):
             return node
         ret = helper.body[-1]
-        assert isinstance(ret, ast.Return) and ret.value is not None
+        if not isinstance(ret, ast.Return) or ret.value is None:
+            return node
         expr = copy.deepcopy(ret.value)
 
         class _Bind(ast.NodeTransformer):
