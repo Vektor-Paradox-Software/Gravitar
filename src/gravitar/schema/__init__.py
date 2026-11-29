@@ -133,10 +133,12 @@ class Unresolved(TypedDict):
     columns: list[str] | None  # qualified "table.column"; None = scope is table-level or global
 
 
-FindingKind = Literal["fail", "review"]
-"""SARIF 2.1.0 ``kind``. "fail" is the default (the finding stands as its
-severity says); "review" is set when a scoped note explained it and it was
-demoted a tier (T3)."""
+FindingKind = Literal["fail", "review", "indeterminate"]
+""""fail" is the default (the finding stands as its severity says); "review"
+is set when a scoped note explained it and it was demoted a tier (T3);
+"indeterminate" means unresolved analysis in some revision could explain the
+finding, so it is neither confirmed drift nor ruled out (see
+``gravitar.analysis.indeterminate``). SARIF output maps it to kind "open"."""
 
 
 class DriftFinding(TypedDict):

@@ -295,7 +295,7 @@ def test_check_invalid_migration_syntax_surfaces_in_json(tmp_path: Path) -> None
 
     assert result.exit_code == EXIT_INCOMPLETE  # skipped revision: incomplete
     payload = json.loads(result.output)
-    assert payload["status"] == "clean"
+    assert payload["status"] == "incomplete"  # never "clean" with a skipped revision
     assert len(payload["notes"]) == 1
     assert payload["notes"][0]["reason"] == "parse_error"
     assert "0001_broken.py" in payload["notes"][0]["source"]["file"]

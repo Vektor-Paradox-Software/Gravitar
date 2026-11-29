@@ -15,18 +15,19 @@
   "properties": {
     "gravitar_version": { "type": "string" },
     "schema_version": { "const": 2 },
-    "status": { "enum": ["drift", "clean", "error"] },
+    "status": { "enum": ["drift", "clean", "incomplete", "error"] },
     "error": { "type": "string" },
     "summary": {
       "type": "object",
-      "required": ["tables_analyzed", "columns_analyzed", "errors", "warnings", "reviews"],
+      "required": ["tables_analyzed", "columns_analyzed", "errors", "warnings", "reviews", "indeterminate"],
       "additionalProperties": false,
       "properties": {
         "tables_analyzed": { "type": "integer", "minimum": 0 },
         "columns_analyzed": { "type": "integer", "minimum": 0 },
         "errors": { "type": "integer", "minimum": 0 },
         "warnings": { "type": "integer", "minimum": 0 },
-        "reviews": { "type": "integer", "minimum": 0 }
+        "reviews": { "type": "integer", "minimum": 0 },
+        "indeterminate": { "type": "integer", "minimum": 0 }
       }
     },
     "coverage": {
@@ -113,7 +114,7 @@
             }
           },
           "live_verified": { "type": "boolean" },
-          "kind": { "enum": ["fail", "review"] },
+          "kind": { "enum": ["fail", "review", "indeterminate"] },
           "demoted_from": { "enum": ["error", "warning", null] },
           "explaining_notes": {
             "type": "array",

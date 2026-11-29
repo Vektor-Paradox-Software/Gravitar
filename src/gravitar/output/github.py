@@ -12,6 +12,7 @@ Format mapping (SPEC-16 §B tier/kind semantics):
 - ``kind="fail"`` + ``severity="error"``   → ``::error``
 - ``kind="fail"`` + ``severity="warning"`` → ``::warning``
 - ``kind="review"``                        → ``::notice``
+- ``kind="indeterminate"``                 → ``::warning``
 - ``baselined``                            → ``::notice`` (with ``--show-all``)
 
 Workflow-command escaping (GitHub Actions documentation):
@@ -52,6 +53,8 @@ def _command_for(finding: DriftFinding, baselined: bool) -> str:
         return "notice"
     if finding["kind"] == "review":
         return "notice"
+    if finding["kind"] == "indeterminate":
+        return "warning"
     if finding["severity"] == "error":
         return "error"
     return "warning"

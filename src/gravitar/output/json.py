@@ -2,6 +2,8 @@
 
 schema_version 2 adds `coverage`, `notes`, and per-finding
 `kind`/`demoted_from`/`explaining_notes` (see docs/configuration.md).
+0.2.0 adds kind "indeterminate", `summary.indeterminate`, and status
+"incomplete" (unresolved analysis, no confirmed drift).
 
 `schema_version` is the compatibility contract for consumers of this output — any
 breaking change to the envelope shape bumps it; v2 is the first bump since 0.1.0.
@@ -61,6 +63,18 @@ def format_json(
     reviews = sum(
         1 for f in findings if f["kind"] == "review" and finding_id(f) not in baselined_set
     )
+    indeterminate = sum(
+        1 for f in findings if f["kind"] == "indeterminate" and finding_id(f) not in baselined_set
+    )
+    if errors or warnings or reviews:
+        status = "drift"
+    elif indeterminate or coverage["revisions_skipped"]:
+        # Unresolved analysis means the run cannot claim "clean".
+        status = "incomplete"
+    elif findings:
+        status = "drift"  # only baselined findings remain
+    else:
+        status = "clean"
 
     def _render(finding: DriftFinding) -> dict[str, Any]:
         fid = finding_id(finding)
@@ -72,13 +86,14 @@ def format_json(
     envelope: dict[str, Any] = {
         "gravitar_version": __version__,
         "schema_version": SCHEMA_VERSION,
-        "status": "clean" if not findings else "drift",
+        "status": status,
         "summary": {
             "tables_analyzed": tables_analyzed,
             "columns_analyzed": columns_analyzed,
             "errors": errors,
             "warnings": warnings,
             "reviews": reviews,
+            "indeterminate": indeterminate,
         },
         "coverage": dict(coverage),
         "findings": [_render(finding) for finding in findings],
@@ -106,6 +121,7 @@ def format_json_error(message: str) -> str:
             "errors": 0,
             "warnings": 0,
             "reviews": 0,
+            "indeterminate": 0,
         },
         "coverage": {
             "revisions_total": 0,

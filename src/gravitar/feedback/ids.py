@@ -59,5 +59,5 @@ def pattern_id(finding: DriftFinding) -> str:
     for entry in finding["evidence"]:
         if entry["signal"] == "sql_pattern_match":
             return entry["detail"]
-    resolution = "partial" if finding["kind"] == "review" else "resolved"
+    resolution = "partial" if finding["kind"] in ("review", "indeterminate") else "resolved"
     return f"ast:{finding['category']}:{resolution}"

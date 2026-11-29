@@ -128,7 +128,8 @@ be explicit about it.
 - **Exit code 3**: Gravitar couldn't complete the analysis (an exception
   raised while importing your models package). The error message includes the
   file and line where it happened.
-- **Exit code 11**: a migration file could not be parsed and was skipped, or
+- **Exit code 11**: a migration file could not be parsed and was skipped, a
+  finding is indeterminate (a migration adds columns Gravitar cannot read), or
   `--strict-coverage` is set and a revision was not fully resolved. The notes
   in the output name the file and line. A file written for a newer Python
   version than the job uses is a common cause; run the job on that version.

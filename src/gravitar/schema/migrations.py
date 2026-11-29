@@ -466,7 +466,7 @@ def _is_inert_sql(sql: str) -> bool:
 
 def _apply_operations_with_raw_sql(
     order: list[str], by_id: dict[str, Revision], initial_schema: Schema | None = None
-) -> tuple[Schema, list[DriftFinding], list[Unresolved]]:
+) -> tuple[Schema, list[DriftFinding], list[Unresolved], list[UnresolvedAddition]]:
     """SPEC-16 amendment R12: interleaves raw-SQL classification with ordinary
     op replay in revision order. A recognizable DDL raw SQL op mutates the
     schema state alongside native ops; an inert DML statement emits nothing;
@@ -479,16 +479,59 @@ def _apply_operations_with_raw_sql(
     schema: Schema = copy.deepcopy(initial_schema) if initial_schema else {}
     findings: list[DriftFinding] = []
     notes: list[Unresolved] = []
+    additions: list[UnresolvedAddition] = []
     for revision_id in order:
         revision = by_id[revision_id]
         for op in revision.operations:
+            _track_unresolved_additions(schema, revision, op, additions)
             handler = _OP_HANDLERS.get(op.op)
             if handler is not None:
                 handler(schema, op, revision.source_file)
                 continue
             if op.op == "execute":
                 _handle_raw_sql(schema, revision, op, findings, notes)
-    return schema, findings, notes
+    return schema, findings, notes, additions
+
+
+def _is_unresolved_addition(op: Operation) -> bool:
+    return op.op == "add_column" and (
+        op.table is None or not op.columns or any(not spec.name for spec in op.columns)
+    )
+
+
+def _track_unresolved_additions(
+    schema: Schema, revision: Revision, op: Operation, additions: list[UnresolvedAddition]
+) -> None:
+    """Record unresolved ``add_column`` ops and keep earlier records current
+    as later ops rename, drop, or explicitly remove columns. Called before
+    the op is applied, so ``schema`` is the state the op runs against."""
+    if _is_unresolved_addition(op):
+        if op.table is None:
+            tables = set(schema)
+        else:
+            tables = {op.table} if op.table in schema else set()
+        additions.append(
+            UnresolvedAddition(
+                revision=revision.revision,
+                source_file=revision.source_file,
+                line=op.line,
+                tables=tables,
+                excluded=set(),
+                note_ids=[],
+            )
+        )
+        return
+    if op.op == "rename_table" and op.table is not None and op.new_table is not None:
+        for addition in additions:
+            if op.table in addition.tables:
+                addition.tables.discard(op.table)
+                addition.tables.add(op.new_table)
+    elif op.op == "drop_table" and op.table is not None:
+        for addition in additions:
+            addition.tables.discard(op.table)
+    elif op.op == "drop_column" and op.table is not None and op.column_name is not None:
+        for addition in additions:
+            addition.excluded.add((op.table, op.column_name))
 
 
 def _handle_raw_sql(
@@ -580,6 +623,28 @@ def _apply_recovered_ddl(
 
 
 @dataclass
+class UnresolvedAddition:
+    """An ``add_column`` whose target Gravitar could not read statically: the
+    table, the column, or both come from values it cannot resolve (for
+    example a loop over columns imported from another module).
+
+    ``tables`` are the tables it could have added to: the named table, or,
+    when the table is unknown, every table that existed at that point of the
+    replay (renamed and dropped tables are tracked forward). ``excluded``
+    holds ``(table, column)`` pairs a later revision drops explicitly; the
+    addition cannot explain those. ``note_ids`` are the notes that describe
+    what could not be resolved.
+    """
+
+    revision: str | None
+    source_file: str
+    line: int
+    tables: set[str]
+    excluded: set[tuple[str, str]]
+    note_ids: list[str]
+
+
+@dataclass
 class MigrationResult:
     """SPEC-16 v1.0 §4. Everything the comparator and output stages need from
     one migration tree, in one struct. ``taint`` is the fast lookup for R3's
@@ -594,6 +659,7 @@ class MigrationResult:
     taint: dict[str, list[Unresolved]]
     global_notes: list[Unresolved]
     coverage: Coverage
+    unresolved_additions: list[UnresolvedAddition]
 
 
 def build_migration_result(
@@ -649,11 +715,24 @@ def build_migration_result(
     # SPEC-16 amendment R12: interleave non-execute ops and recognizable raw
     # SQL into one pass so recovered DDL actually updates schema state
     # (previously raw SQL only produced findings, never applied).
-    schema, raw_sql_findings, raw_sql_notes = _apply_operations_with_raw_sql(
+    schema, raw_sql_findings, raw_sql_notes, additions = _apply_operations_with_raw_sql(
         _topological_order(reachable, children), by_id, initial_schema
     )
     findings.extend(raw_sql_findings)
     notes.extend(raw_sql_notes)
+    for addition in additions:
+        # The notes that describe what was unresolved in that revision. An
+        # addition with no such note is left out, so nothing is ever marked
+        # indeterminate without a recorded reason.
+        addition.note_ids = sorted(
+            {
+                note["id"]
+                for note in notes
+                if note["source"]["file"] == addition.source_file
+                and note["source"]["revision_id"] == addition.revision
+            }
+        )
+    additions = [a for a in additions if a.note_ids and a.tables]
 
     taint, global_notes = _build_taint(notes)
     coverage = _compute_coverage(revisions, by_id, notes)
@@ -664,6 +743,7 @@ def build_migration_result(
         taint=taint,
         global_notes=global_notes,
         coverage=coverage,
+        unresolved_additions=additions,
     )
 
 

@@ -10,6 +10,7 @@ import click
 
 from gravitar import __version__
 from gravitar.analysis.demotion import demote_explained_findings
+from gravitar.analysis.indeterminate import mark_indeterminate
 from gravitar.analysis.live_corroboration import corroborate
 from gravitar.baseline import (
     baseline_path_for,
@@ -139,6 +140,7 @@ def _analyze_tree(
         )
     findings = compare_schemas(model_schema, migration_result.schema) + migration_result.findings
     findings = demote_explained_findings(findings, migration_result.taint)
+    findings = mark_indeterminate(findings, migration_result.unresolved_additions)
     findings = apply_reliability(findings, feedback_store.db_path_for(repo_path))
     tables_analyzed = len(model_schema)
     columns_analyzed = sum(len(table["columns"]) for table in model_schema.values())
@@ -430,10 +432,12 @@ def check_cmd(
     # anything the user can act on.
     if errors:
         sys.exit(EXIT_DRIFT)
-    # A migration file that could not be parsed was skipped, so the result
-    # covers only part of the history. That must not read as a clean pass:
-    # exit "incomplete" whether or not --strict-coverage is set.
-    if merged_coverage["revisions_skipped"]:
+    # A migration file that could not be parsed was skipped, or a finding is
+    # indeterminate (unresolved analysis could explain it). Either way the
+    # result is neither confirmed drift nor a clean pass: exit "incomplete"
+    # whether or not --strict-coverage is set.
+    indeterminate = sum(1 for f in all_findings if f["kind"] == "indeterminate" and _is_new(f))
+    if merged_coverage["revisions_skipped"] or indeterminate:
         sys.exit(EXIT_INCOMPLETE)
     if warnings and warnings_as_nonzero:
         sys.exit(EXIT_WARNINGS_ONLY)

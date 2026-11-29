@@ -43,7 +43,10 @@ instead of a false pass.
 Findings are tiered: **error** (clear drift that fails CI), **warning**
 (ambiguous — e.g. unresolvable types), and **review** (findings
 demoted because a scoped `Unresolved` note explains why Gravitar can't be
-fully confident; shown and tracked but doesn't fail CI).
+fully confident; shown and tracked but doesn't fail CI). A finding is
+**indeterminate** when a migration adds columns Gravitar cannot read, so it can
+neither confirm the finding nor rule it out. Indeterminate findings are shown
+with the note that explains them and make the run exit `11`, never `0`.
 
 ## What it deliberately doesn't do
 
@@ -142,7 +145,7 @@ gravitar check --format github    # GitHub Actions ::error / ::warning / ::notic
 
 The SARIF output is a drop-in for `gh api repos/O/R/code-scanning/sarifs`
 uploads: category rules, per-finding confidence as `rank`, demoted findings
-tagged as `kind: review`. The `github` format emits one workflow command per
+tagged as `kind: review`, indeterminate findings as `kind: open`. The `github` format emits one workflow command per
 finding so Gravitar appears inline on PR diffs with no SARIF upload step.
 
 If your repository doesn't match the default conventions, run `gravitar init` to
@@ -274,11 +277,12 @@ CI systems depend on these, so they're a stable contract:
 | `2`  | Configuration error (missing `alembic.ini`, unparseable `.gravitar.yml`, no default models package found) |
 | `3`  | Analysis error (a configured models package fails to import or raises on import). Distinct from drift: Gravitar couldn't complete the check |
 | `10` | Warnings only, with `--warnings-as-nonzero` set (default exit is `0` if only warnings are present) |
-| `11` | Incomplete. A migration file could not be parsed and was skipped (always, when no error-tier drift was found), or, with `--strict-coverage` set, any revision was not fully resolved |
+| `11` | Incomplete, when no error-tier drift was found. A migration file could not be parsed and was skipped, or a finding is indeterminate (always), or, with `--strict-coverage` set, any revision was not fully resolved |
 
 A migration file that cannot be parsed does not stop the run: the other files are
 still analyzed, the file is listed as skipped in the coverage line, and the run
-exits `1` if it found drift, otherwise `11`. It never exits `0`.
+exits `1` if it found drift, otherwise `11`. It never exits `0`. The same holds
+for indeterminate findings.
 
 ## Documentation
 

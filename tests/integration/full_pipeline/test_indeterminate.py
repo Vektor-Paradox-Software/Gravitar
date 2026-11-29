@@ -1,0 +1,284 @@
+"""Indeterminate findings: unresolved analysis that could explain a finding.
+
+Reproduces the MLflow pattern found in the 2026-11 validation (revision
+75868b020152): a migration loops over column definitions imported from
+another module and calls ``op.add_column(table, column)`` for each one.
+Gravitar cannot read which columns that adds, so a model column that no
+literal migration adds is neither confirmed drift nor a confirmed false
+alarm. These tests pin how that is reported:
+
+- the affected ``missing_column`` findings are ``kind="indeterminate"``,
+  linked to the note that explains why;
+- other findings on the same table (type, nullability) stay confirmed;
+- a run with an indeterminate finding exits 11, never 0, and its JSON
+  status is "incomplete", never "clean";
+- columns a later migration drops explicitly, and tables created after the
+  unresolved revision, are not affected.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+from gravitar.analysis.indeterminate import mark_indeterminate
+from gravitar.errors import EXIT_DRIFT, EXIT_INCOMPLETE
+from gravitar.schema.migrations import UnresolvedAddition
+
+_LOOP_REVISION = (
+    "from alembic import op\n"
+    "import sqlalchemy as sa\n"
+    "from app.schema_defs import analytics_columns_by_table\n"
+    'revision = "0002"\n'
+    'down_revision = "0001"\n'
+    "def upgrade() -> None:\n"
+    "    for table_name, columns in analytics_columns_by_table().items():\n"
+    "        for column in columns:\n"
+    "            op.add_column(table_name, column)\n"
+)
+
+
+def _layout(
+    root: Path,
+    *,
+    model_columns: str,
+    base_columns: str = '    sa.Column("id", sa.Integer(), primary_key=True),\n',
+    later_revisions: list[str] | None = None,
+    extra_models: str = "",
+) -> None:
+    (root / "models").mkdir(parents=True)
+    (root / "models" / "__init__.py").write_text(
+        "from sqlalchemy import Column, Integer, String\n"
+        "from sqlalchemy.orm import declarative_base\n"
+        "Base = declarative_base()\n"
+        "class Trace(Base):\n"
+        '    __tablename__ = "traces"\n'
+        "    id = Column(Integer, primary_key=True)\n"
+        f"{model_columns}"
+        f"{extra_models}",
+        encoding="utf-8",
+    )
+    (root / "alembic.ini").write_text("[alembic]\nscript_location = alembic\n")
+    versions = root / "alembic" / "versions"
+    versions.mkdir(parents=True)
+    (versions / "0001.py").write_text(
+        "from alembic import op\nimport sqlalchemy as sa\n"
+        'revision = "0001"\ndown_revision = None\n'
+        "def upgrade() -> None:\n"
+        '    op.create_table("traces",\n'
+        f"    {base_columns}"
+        "    )\n"
+    )
+    (versions / "0002.py").write_text(_LOOP_REVISION)
+    for index, body in enumerate(later_revisions or [], start=3):
+        (versions / f"000{index}.py").write_text(
+            "from alembic import op\nimport sqlalchemy as sa\n"
+            f'revision = "000{index}"\ndown_revision = "000{index - 1}"\n'
+            "def upgrade() -> None:\n"
+            f"{body}"
+        )
+
+
+def _check(root: Path, fmt: str = "json") -> tuple[int, str]:
+    result = subprocess.run(
+        [sys.executable, "-m", "gravitar", "check", str(root), "--format", fmt],
+        capture_output=True,
+        text=True,
+    )
+    return result.returncode, result.stdout
+
+
+def _json(root: Path) -> tuple[int, dict[str, Any]]:
+    rc, out = _check(root)
+    return rc, json.loads(out)
+
+
+def _by_kind(payload: dict[str, Any], kind: str) -> set[tuple[str, str, str]]:
+    return {
+        (f["category"], f["table"], f["column"]) for f in payload["findings"] if f["kind"] == kind
+    }
+
+
+def test_columns_an_unresolved_loop_could_add_are_indeterminate(tmp_path: Path) -> None:
+    _layout(
+        tmp_path,
+        model_columns="    duration_ms = Column(Integer)\n    status = Column(String(20))\n",
+    )
+
+    rc, payload = _json(tmp_path)
+
+    assert _by_kind(payload, "indeterminate") == {
+        ("missing_column", "traces", "duration_ms"),
+        ("missing_column", "traces", "status"),
+    }, payload
+    assert _by_kind(payload, "fail") == set(), payload
+    loop_notes = {n["id"] for n in payload["notes"] if n["source"]["revision_id"] == "0002"}
+    assert loop_notes, payload
+    for finding in payload["findings"]:
+        assert set(finding["explaining_notes"]) <= loop_notes
+        assert finding["explaining_notes"], finding
+        assert finding["severity"] == "error"  # diagnostics kept, tier unchanged
+    assert payload["status"] == "incomplete"
+    assert payload["summary"]["indeterminate"] == 2
+    assert payload["summary"]["errors"] == 0
+    assert rc == EXIT_INCOMPLETE
+
+
+def test_type_drift_on_the_same_table_stays_confirmed(tmp_path: Path) -> None:
+    """The loop can only add columns. A type change on a column the first
+    migration created literally is independent of it and stays an error."""
+    _layout(
+        tmp_path,
+        model_columns="    name = Column(String(80))\n    duration_ms = Column(Integer)\n",
+        base_columns=(
+            '    sa.Column("id", sa.Integer(), primary_key=True),\n'
+            '        sa.Column("name", sa.String(length=50)),\n'
+        ),
+    )
+
+    rc, payload = _json(tmp_path)
+
+    assert ("type_mismatch", "traces", "name") in _by_kind(payload, "fail"), payload
+    assert _by_kind(payload, "indeterminate") == {("missing_column", "traces", "duration_ms")}, (
+        payload
+    )
+    assert payload["status"] == "drift"
+    assert rc == EXIT_DRIFT
+
+
+def test_real_missing_column_on_the_table_is_not_reported_clean(tmp_path: Path) -> None:
+    """Fail closed. A column that really is missing on a table the loop
+    could touch cannot be told apart statically. It must not pass as clean:
+    it is reported (indeterminate) and the run exits 11, not 0."""
+    _layout(tmp_path, model_columns="    never_added = Column(Integer)\n")
+
+    rc, payload = _json(tmp_path)
+
+    assert _by_kind(payload, "indeterminate") == {("missing_column", "traces", "never_added")}, (
+        payload
+    )
+    assert payload["status"] != "clean"
+    assert rc == EXIT_INCOMPLETE
+
+
+def test_column_dropped_later_stays_confirmed(tmp_path: Path) -> None:
+    """A later migration drops the column explicitly, so the loop cannot be
+    what leaves it in place. The finding stays a confirmed error."""
+    _layout(
+        tmp_path,
+        model_columns="    legacy = Column(Integer)\n    duration_ms = Column(Integer)\n",
+        later_revisions=['    op.drop_column("traces", "legacy")\n'],
+    )
+
+    rc, payload = _json(tmp_path)
+
+    assert ("missing_column", "traces", "legacy") in _by_kind(payload, "fail"), payload
+    assert ("missing_column", "traces", "duration_ms") in _by_kind(payload, "indeterminate")
+    assert rc == EXIT_DRIFT
+
+
+def test_table_created_after_the_loop_stays_confirmed(tmp_path: Path) -> None:
+    """The loop ran before this table existed, so it cannot have added its
+    columns. Drift there stays confirmed."""
+    _layout(
+        tmp_path,
+        model_columns="    duration_ms = Column(Integer)\n",
+        extra_models=(
+            "class Span(Base):\n"
+            '    __tablename__ = "spans"\n'
+            "    id = Column(Integer, primary_key=True)\n"
+            "    kind = Column(String(20))\n"
+        ),
+        later_revisions=[
+            '    op.create_table("spans", sa.Column("id", sa.Integer(), primary_key=True))\n'
+        ],
+    )
+
+    rc, payload = _json(tmp_path)
+
+    assert ("missing_column", "spans", "kind") in _by_kind(payload, "fail"), payload
+    assert ("missing_column", "traces", "duration_ms") in _by_kind(payload, "indeterminate")
+    assert rc == EXIT_DRIFT
+
+
+def test_sarif_reports_indeterminate_as_open(tmp_path: Path) -> None:
+    _layout(tmp_path, model_columns="    duration_ms = Column(Integer)\n")
+
+    rc, out = _check(tmp_path, fmt="sarif")
+
+    results = json.loads(out)["runs"][0]["results"]
+    assert [(r["kind"], r["level"]) for r in results] == [("open", "warning")], results
+    assert "Indeterminate" in results[0]["message"]["text"]
+    assert rc == EXIT_INCOMPLETE
+
+
+def test_github_and_text_formats_name_the_finding_indeterminate(tmp_path: Path) -> None:
+    _layout(tmp_path, model_columns="    duration_ms = Column(Integer)\n")
+
+    rc_gh, github = _check(tmp_path, fmt="github")
+    rc_text, text = _check(tmp_path, fmt="text")
+
+    assert github.startswith("::warning "), github
+    assert "analysis incomplete" in text, text
+    assert "indeterminate  missing_column  traces.duration_ms" in text, text
+    assert "1 indeterminate" in text, text
+    assert rc_gh == rc_text == EXIT_INCOMPLETE
+
+
+def _finding(kind: str = "fail", category: str = "missing_column") -> Any:
+    return {
+        "category": category,
+        "severity": "error",
+        "table": "traces",
+        "column": "duration_ms",
+        "model_value": None,
+        "migration_value": None,
+        "message": "m",
+        "suggestion": None,
+        "confidence": 0.9,
+        "source": {"file": "f.py", "line": 1, "revision_id": "0002"},
+        "evidence": [],
+        "live_verified": False,
+        "kind": kind,
+        "demoted_from": None,
+        "explaining_notes": [],
+    }
+
+
+def _addition(**overrides: Any) -> UnresolvedAddition:
+    values: dict[str, Any] = {
+        "revision": "0002",
+        "source_file": "f.py",
+        "line": 9,
+        "tables": {"traces"},
+        "excluded": set(),
+        "note_ids": ["n1"],
+    }
+    values.update(overrides)
+    return UnresolvedAddition(**values)
+
+
+def test_mark_indeterminate_only_touches_missing_columns_on_candidate_tables() -> None:
+    findings = [
+        _finding(),
+        _finding(category="type_mismatch"),
+        _finding(kind="review"),
+    ]
+
+    marked = mark_indeterminate(findings, [_addition()])
+
+    assert [f["kind"] for f in marked] == ["indeterminate", "fail", "review"]
+    assert marked[0]["explaining_notes"] == ["n1"]
+    assert findings[0]["kind"] == "fail"  # input not mutated
+
+
+def test_mark_indeterminate_respects_exclusions_and_other_tables() -> None:
+    excluded = _addition(excluded={("traces", "duration_ms")})
+    elsewhere = _addition(tables={"spans"})
+
+    assert mark_indeterminate([_finding()], [excluded])[0]["kind"] == "fail"
+    assert mark_indeterminate([_finding()], [elsewhere])[0]["kind"] == "fail"
+    assert mark_indeterminate([_finding()], [])[0]["kind"] == "fail"

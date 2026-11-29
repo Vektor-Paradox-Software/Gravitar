@@ -163,18 +163,25 @@ def test_loop_over_module_constant_in_batch_unrolls(tmp_path: Path) -> None:
     assert payload["status"] == "clean", payload
 
 
-def test_unresolvable_loop_in_batch_does_not_demote(tmp_path: Path) -> None:
-    """A loop Gravitar cannot unroll produces a global note. The findings it
-    might explain stay at error level: a loop note never hides drift."""
+def test_unresolvable_loop_in_batch_marks_its_columns_indeterminate(tmp_path: Path) -> None:
+    """A loop Gravitar cannot unroll may be what adds the model's columns. The
+    missing_column findings it could explain are neither confirmed drift nor
+    hidden: they are reported as indeterminate, linked to the loop note, and
+    the run exits 11 (incomplete), never 0."""
     _batch_loop_layout(tmp_path, "load_fields()")
 
     rc, payload = _check(tmp_path)
 
-    errors = _failing_errors(payload)
-    assert {f["column"] for f in errors} == {"prep_seconds", "cook_seconds"}, payload
+    assert _failing_errors(payload) == [], payload
     notes = [n for n in payload["notes"] if n["reason"] == "loop_not_literal"]
     assert notes and notes[0]["tables"] is None, payload
-    assert rc == EXIT_DRIFT
+    open_findings = [f for f in payload["findings"] if f["kind"] == "indeterminate"]
+    assert {f["column"] for f in open_findings} == {"prep_seconds", "cook_seconds"}, payload
+    assert all(f["explaining_notes"] == [notes[0]["id"]] for f in open_findings), payload
+    assert all(f["severity"] == "error" for f in open_findings), payload
+    assert payload["status"] == "incomplete"
+    assert payload["summary"]["indeterminate"] == 2
+    assert rc == EXIT_INCOMPLETE
 
 
 def test_unresolvable_loop_does_not_hide_unrelated_drift_on_its_table(tmp_path: Path) -> None:

@@ -19,7 +19,7 @@ _YELLOW = "\x1b[33m"
 _GREEN = "\x1b[32m"
 _DIM = "\x1b[2m"
 
-_SEVERITY_COLOR = {"error": _RED, "warning": _YELLOW}
+_SEVERITY_COLOR = {"error": _RED, "warning": _YELLOW, "indeterminate": _YELLOW}
 
 _DETAIL_INDENT = " " * 9
 
@@ -55,8 +55,8 @@ def _effective_tier(finding: DriftFinding) -> str:
     """What tier a finding actually counts as, after R3's demotion. T3: demoted
     findings render under their demoted tier (and the "review" marker), not
     under their original severity."""
-    if finding["kind"] == "review":
-        return "review"
+    if finding["kind"] in ("review", "indeterminate"):
+        return finding["kind"]
     return finding["severity"]
 
 
@@ -88,6 +88,16 @@ def _render_finding(finding: DriftFinding, no_color: bool, baselined: bool = Fal
             f"{_DETAIL_INDENT}demoted from {finding['demoted_from']} → review{notes_hint}"
         )
         lines.append(_color(demoted_line, _DIM, no_color))
+    if finding["kind"] == "indeterminate":
+        notes_hint = ", ".join(finding["explaining_notes"])
+        lines.append(
+            _color(
+                f"{_DETAIL_INDENT}indeterminate: unresolved analysis in {notes_hint} "
+                "could explain this; not confirmed drift, not ruled out",
+                _DIM,
+                no_color,
+            )
+        )
     if finding["live_verified"]:
         live_line = f"{_DETAIL_INDENT}✓ live-verified against the database"
         lines.append(_color(live_line, _DIM, no_color))
@@ -117,9 +127,11 @@ def _summary_line(findings: list[DriftFinding]) -> str:
     errors = sum(1 for f in findings if _effective_tier(f) == "error")
     warnings = sum(1 for f in findings if _effective_tier(f) == "warning")
     reviews = sum(1 for f in findings if _effective_tier(f) == "review")
+    indeterminate = sum(1 for f in findings if _effective_tier(f) == "indeterminate")
     tables = {f["table"] for f in findings if f["table"] is not None}
+    open_part = f", {indeterminate} indeterminate" if indeterminate else ""
     return (
-        f"summary: {errors} errors, {warnings} warnings, {reviews} review "
+        f"summary: {errors} errors, {warnings} warnings, {reviews} review{open_part} "
         f"across {len(tables)} tables"
     )
 
@@ -172,11 +184,26 @@ def format_text(
     if baseline_active:
         header_text = f"gravitar: {new_count} new drift findings, {baselined_count} baselined"
     else:
-        header_text = f"gravitar: drift detected — {len(findings)} findings"
+        indeterminate = sum(1 for f in findings if f["kind"] == "indeterminate")
+        if findings and indeterminate == len(findings):
+            header_text = (
+                f"gravitar: analysis incomplete — {indeterminate} findings could not be "
+                "confirmed or ruled out"
+            )
+        elif indeterminate:
+            header_text = (
+                f"gravitar: drift detected — {len(findings)} findings "
+                f"({indeterminate} indeterminate)"
+            )
+        else:
+            header_text = f"gravitar: drift detected — {len(findings)} findings"
     # Red only when there is actual NEW drift to act on. When every
     # finding is already baselined, the header is yellow/dim to show
     # the run is passing but not clean.
-    header_color = _RED if new_count else _YELLOW
+    confirmed_new = sum(
+        1 for f in findings if f["kind"] != "indeterminate" and finding_id(f) not in baselined_set
+    )
+    header_color = _RED if confirmed_new else _YELLOW
     header = _color(header_text, header_color, no_color)
     blocks = [
         header,

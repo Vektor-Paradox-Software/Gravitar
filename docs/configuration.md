@@ -243,8 +243,11 @@ versioned envelope:
 
 `schema_version` is the compatibility contract for anything parsing this
 output — it only changes on a breaking change to the shape above. `status` is
-one of `"clean"` (no findings), `"drift"` (at least one finding), or
-`"error"` (Gravitar couldn't complete the analysis).
+one of `"clean"` (no findings and nothing skipped), `"drift"` (at least one
+finding that is not indeterminate), `"incomplete"` (no other findings, but at
+least one indeterminate finding or a skipped migration file), or `"error"`
+(Gravitar couldn't complete the analysis). `summary.indeterminate` counts
+findings with `kind: "indeterminate"`.
 
 `--strict-coverage` signals incomplete coverage **through the exit code
 (11)**, not through the `status` field: the JSON `status` continues to

@@ -151,6 +151,7 @@ def test_json_error_status() -> None:
         "errors": 0,
         "warnings": 0,
         "reviews": 0,
+        "indeterminate": 0,
     }
     assert envelope["coverage"] == {
         "revisions_total": 0,
@@ -179,6 +180,7 @@ def test_json_clean_status() -> None:
         "errors": 0,
         "warnings": 0,
         "reviews": 0,
+        "indeterminate": 0,
     }
     assert envelope["findings"] == []
     assert envelope["notes"] == []

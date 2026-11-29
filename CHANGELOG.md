@@ -37,7 +37,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning:
   run, but the run now exits `11` (incomplete) instead of `0` when no other
   drift is found. The README previously described this case as exit `3`.
 - A note for a loop Gravitar cannot unroll no longer moves findings on the
-  loop's table to the review tier. Those findings stay at their own severity.
+  loop's table to the review tier.
+- New `indeterminate` finding kind. When a migration adds columns Gravitar
+  cannot read, a model column that no other migration adds is reported as
+  indeterminate instead of confirmed drift, with the note that explains it.
+  Other findings on the same table (type, nullability) are unaffected.
+  Indeterminate findings make the run exit `11`, never `0`. JSON output gains
+  `summary.indeterminate` and the status `"incomplete"`; SARIF reports these
+  findings with `kind: "open"`, the `github` format as `::warning`.
+- JSON `status` is `"incomplete"` instead of `"clean"` when a migration file
+  was skipped.
 
 ### Documentation
 - README, GitHub Actions guide, and package metadata now describe Gravitar as
