@@ -299,3 +299,38 @@ def test_baseline_models_must_be_a_list(tmp_path: Path) -> None:
 
     assert payload["status"] == "error", payload
     assert "baseline_models" in payload["error"], payload
+
+
+def test_model_packages_sharing_one_base_are_all_read(tmp_path: Path) -> None:
+    """MLflow: several model modules register tables on one shared base.
+    Tables from every configured module must be analyzed, not only the
+    tables registered when the first module was imported."""
+    (tmp_path / "shared_base.py").write_text(
+        "from sqlalchemy.orm import declarative_base\nBase = declarative_base()\n"
+    )
+    (tmp_path / "models_a.py").write_text(
+        "from sqlalchemy import Column, Integer\nfrom shared_base import Base\n"
+        "class A(Base):\n    __tablename__ = 'a_rows'\n"
+        "    id = Column(Integer, primary_key=True)\n"
+    )
+    (tmp_path / "models_b.py").write_text(
+        "from sqlalchemy import Column, Integer\nfrom shared_base import Base\n"
+        "class B(Base):\n    __tablename__ = 'b_rows'\n"
+        "    id = Column(Integer, primary_key=True)\n"
+    )
+    (tmp_path / "alembic.ini").write_text("[alembic]\nscript_location = alembic\n")
+    versions = tmp_path / "alembic" / "versions"
+    versions.mkdir(parents=True)
+    (versions / "0001.py").write_text(
+        "from alembic import op\nimport sqlalchemy as sa\n"
+        'revision = "0001"\ndown_revision = None\n'
+        "def upgrade() -> None:\n"
+        '    op.create_table("a_rows", sa.Column("id", sa.Integer(), primary_key=True))\n'
+        '    op.create_table("b_rows", sa.Column("id", sa.Integer(), primary_key=True))\n'
+    )
+    (tmp_path / ".gravitar.yml").write_text("models:\n  paths: ['models_a', 'models_b']\n")
+
+    payload = run_check(tmp_path)
+
+    assert payload["status"] == "clean", payload
+    assert payload["summary"]["tables_analyzed"] == 2

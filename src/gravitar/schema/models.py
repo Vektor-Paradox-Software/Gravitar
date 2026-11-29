@@ -30,12 +30,17 @@ def load_model_schema(package_paths: list[str], base_classes: list[str] | None =
     tables: Schema = {}
     seen_metadata: set[int] = set()
 
+    # Import every package before reading any metadata. Several model modules
+    # often share one declarative base; reading the shared metadata after the
+    # first import alone would miss the tables the later modules register.
+    modules = []
     for package_path in package_paths:
         try:
-            module = importlib.import_module(package_path)
+            modules.append((package_path, importlib.import_module(package_path)))
         except ImportError as e:
             raise ConfigError(f"cannot import models package '{package_path}': {e}") from e
 
+    for package_path, module in modules:
         module_file = getattr(module, "__file__", None) or f"<{package_path}>"
 
         for name in dir(module):
