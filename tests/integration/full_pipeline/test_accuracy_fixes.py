@@ -334,3 +334,29 @@ def test_model_packages_sharing_one_base_are_all_read(tmp_path: Path) -> None:
 
     assert payload["status"] == "clean", payload
     assert payload["summary"]["tables_analyzed"] == 2
+
+
+def test_expression_helpers_are_inlined(tmp_path: Path) -> None:
+    """MLflow: ``with _with_batch("t") as b: b.add_column(_col())`` where
+    both helpers are one-line ``return`` functions. The column is added."""
+    _models(tmp_path)
+    (tmp_path / "alembic.ini").write_text("[alembic]\nscript_location = alembic\n")
+    versions = tmp_path / "alembic" / "versions"
+    versions.mkdir(parents=True)
+    (versions / "0001.py").write_text(
+        "from alembic import op\nimport sqlalchemy as sa\n"
+        'revision = "0001"\ndown_revision = None\n'
+        "def _name_column():\n"
+        '    """The name column."""\n'
+        '    return sa.Column("name", sa.String(length=50), nullable=False)\n'
+        "def _with_batch(table_name):\n"
+        '    return op.batch_alter_table(table_name, recreate="auto")\n'
+        "def upgrade() -> None:\n"
+        '    op.create_table("widgets", sa.Column("id", sa.Integer(), primary_key=True))\n'
+        '    with _with_batch("widgets") as batch_op:\n'
+        "        batch_op.add_column(_name_column())\n"
+    )
+
+    payload = run_check(tmp_path)
+
+    assert payload["status"] == "clean", payload

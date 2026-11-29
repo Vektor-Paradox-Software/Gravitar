@@ -440,6 +440,79 @@ def _collect_tablename_refs(tree: ast.Module, model_tablenames: dict[str, str]) 
     return refs
 
 
+def _collect_expression_helpers(tree: ast.Module) -> dict[str, ast.FunctionDef]:
+    """Module-level functions whose whole body is ``return <expression>``
+    (after an optional docstring), with plain positional or keyword
+    parameters. Calls to them are replaced by the returned expression with
+    the arguments substituted, so ``with _with_batch("t") as b:`` and
+    ``b.add_column(_workspace_column())`` resolve like the inline forms."""
+    helpers: dict[str, ast.FunctionDef] = {}
+    for stmt in tree.body:
+        if not isinstance(stmt, ast.FunctionDef) or stmt.name in {"upgrade", "downgrade"}:
+            continue
+        body = stmt.body
+        if (
+            body
+            and isinstance(body[0], ast.Expr)
+            and isinstance(body[0].value, ast.Constant)
+            and isinstance(body[0].value.value, str)
+        ):
+            body = body[1:]
+        if len(body) != 1 or not isinstance(body[0], ast.Return) or body[0].value is None:
+            continue
+        args = stmt.args
+        if args.vararg or args.kwarg or args.posonlyargs or args.kwonlyargs or args.defaults:
+            continue
+        helpers[stmt.name] = stmt
+    return helpers
+
+
+class _ExpressionHelperInliner(ast.NodeTransformer):
+    """Replace calls to expression helpers (see
+    :func:`_collect_expression_helpers`) with their returned expression.
+    A call whose arguments don't bind one-to-one is left alone."""
+
+    _MAX_DEPTH = 3
+
+    def __init__(self, helpers: dict[str, ast.FunctionDef], depth: int = 0) -> None:
+        self._helpers = helpers
+        self._depth = depth
+
+    def visit_Call(self, node: ast.Call) -> ast.expr:  # noqa: N802
+        self.generic_visit(node)
+        if not isinstance(node.func, ast.Name) or node.func.id not in self._helpers:
+            return node
+        if self._depth >= self._MAX_DEPTH:
+            return node
+        helper = self._helpers[node.func.id]
+        params = [a.arg for a in helper.args.args]
+        if any(isinstance(a, ast.Starred) for a in node.args) or any(
+            kw.arg is None for kw in node.keywords
+        ):
+            return node
+        bound: dict[str, ast.expr] = dict(zip(params, node.args, strict=False))
+        for kw in node.keywords:
+            assert kw.arg is not None
+            bound[kw.arg] = kw.value
+        if len(node.args) > len(params) or set(bound) != set(params):
+            return node
+        ret = helper.body[-1]
+        assert isinstance(ret, ast.Return) and ret.value is not None
+        expr = ast.parse(ast.unparse(ret.value), mode="eval").body
+
+        class _Bind(ast.NodeTransformer):
+            def visit_Name(self, name: ast.Name) -> ast.expr:  # noqa: N802
+                if isinstance(name.ctx, ast.Load) and name.id in bound:
+                    return bound[name.id]
+                return name
+
+        bound_expr: ast.expr = _Bind().visit(expr)
+        inlined: ast.expr = _ExpressionHelperInliner(self._helpers, self._depth + 1).visit(
+            bound_expr
+        )
+        return ast.copy_location(inlined, node)
+
+
 class _ConstFoldRewriter(ast.NodeTransformer):
     """SPEC-16 R4 (full) constant folding rewriter. Substitutes bare
     ``ast.Name(id=NAME)`` references with the corresponding literal
@@ -545,6 +618,12 @@ def _walk_upgrade(
     # once up front means every downstream helper sees the folded names,
     # including the loop-unroll and type-resolution passes.
     body = upgrade_fn.body
+    expression_helpers = _collect_expression_helpers(tree)
+    if expression_helpers:
+        inliner = _ExpressionHelperInliner(expression_helpers)
+        body = [inliner.visit(stmt) for stmt in body]
+        for stmt in body:
+            ast.fix_missing_locations(stmt)
     tablename_refs = _collect_tablename_refs(tree, model_tablenames or {})
     if constants or tablename_refs:
         rewriter = _ConstFoldRewriter(constants, tablename_refs)
