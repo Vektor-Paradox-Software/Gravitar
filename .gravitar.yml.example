@@ -18,6 +18,9 @@ alembic:
   # 'config' and 'script_location'. Useful for Flask-Migrate projects that
   # ship no alembic.ini.
   versions_dir: null
+  # Model modules whose tables exist before the first migration runs, for
+  # projects that call metadata.create_all() and then alembic upgrade.
+  baseline_models: []
 
 checks:
   # Enable/disable individual drift categories (all enabled by default)

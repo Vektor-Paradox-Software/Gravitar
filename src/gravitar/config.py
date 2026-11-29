@@ -39,7 +39,7 @@ _DEFAULT_CHECKS: dict[str, bool] = {
 # wrappers, MLflow's `JsonBlob`).
 _KNOWN_KEYS: dict[str, set[str]] = {
     "models": {"paths", "base_classes"},
-    "alembic": {"config", "script_location", "versions_dir"},
+    "alembic": {"config", "script_location", "versions_dir", "baseline_models"},
     "django": {"app_path"},
     "checks": set(_DEFAULT_CHECKS),
     "exclude": {"tables", "columns"},
@@ -69,6 +69,9 @@ class TreeConfig:
     versions_dir: Path | None  # Alembic only
     django_app_path: str | None  # Django only
     name: str | None = None  # Human-readable label for output; defaults to inferred
+    # Model modules whose tables exist before the first migration runs (a
+    # project that calls ``metadata.create_all()`` and then ``alembic upgrade``).
+    baseline_model_paths: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -94,6 +97,7 @@ class ResolvedConfig:
     # Gravitar should treat them as (e.g. ``json``, ``varchar(60)``).
     # Unmapped custom types stay as ``unknown:X`` and produce a note.
     custom_types: dict[str, str] = field(default_factory=dict)
+    baseline_model_paths: list[str] = field(default_factory=list)
 
     def primary_tree(self) -> TreeConfig:
         """The top-level tree, mapped onto the common TreeConfig shape so
@@ -105,6 +109,7 @@ class ResolvedConfig:
             versions_dir=self.versions_dir,
             django_app_path=self.django_app_path,
             name=None,
+            baseline_model_paths=self.baseline_model_paths,
         )
 
     def all_trees(self) -> list[TreeConfig]:
@@ -168,6 +173,7 @@ def resolve_config(repo_path: Path, config_override: Path | None) -> ResolvedCon
     base_classes = models_section.get("base_classes") or None
 
     versions_dir = _resolve_versions_dir(repo_path, alembic_section)
+    baseline_model_paths = _resolve_baseline_models(alembic_section, "alembic.baseline_models")
 
     return ResolvedConfig(
         dsl="alembic",
@@ -182,7 +188,20 @@ def resolve_config(repo_path: Path, config_override: Path | None) -> ResolvedCon
         quiet=quiet,
         extra_trees=extra_trees,
         custom_types=custom_types,
+        baseline_model_paths=baseline_model_paths,
     )
+
+
+def _resolve_baseline_models(alembic_section: dict[str, Any], where: str) -> list[str]:
+    """``alembic.baseline_models``: a list of importable model modules whose
+    declarative bases define the schema that exists before the first
+    migration (for example MLflow's ``initial_models``)."""
+    value = alembic_section.get("baseline_models")
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(isinstance(v, str) and v for v in value):
+        raise ConfigError(f"'{where}' must be a list of module paths")
+    return list(value)
 
 
 def _resolve_custom_types(types_section: dict[str, Any]) -> dict[str, str]:
@@ -284,6 +303,9 @@ def _resolve_extra_trees(repo_path: Path, trees_list: list[Any]) -> list[TreeCon
                 versions_dir=versions_dir,
                 django_app_path=None,
                 name=name,
+                baseline_model_paths=_resolve_baseline_models(
+                    alembic_section, f"trees[{idx}].alembic.baseline_models"
+                ),
             )
         )
     return resolved
@@ -403,6 +425,9 @@ alembic:
   # 'config' and 'script_location'. Useful for Flask-Migrate projects that
   # ship no alembic.ini.
   versions_dir: null
+  # Model modules whose tables exist before the first migration runs, for
+  # projects that call metadata.create_all() and then alembic upgrade.
+  baseline_models: []
 
 checks:
   # Enable/disable individual drift categories (all enabled by default)

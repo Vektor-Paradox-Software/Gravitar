@@ -41,7 +41,6 @@ from gravitar.schema import Coverage, DriftFinding, Schema, Unresolved, sort_fin
 from gravitar.schema.compare import compare_schemas, filter_findings
 from gravitar.schema.migrations import (
     build_migration_result,
-    build_migration_schema,
     parse_versions_dir,
 )
 from gravitar.schema.models import load_model_schema, load_model_tablenames
@@ -127,7 +126,10 @@ def _analyze_tree(
             f"zero revisions found under {where}; check the configured migrations directory"
         )
 
-    migration_result = build_migration_result(revisions)
+    baseline_schema = (
+        load_model_schema(tree.baseline_model_paths, None) if tree.baseline_model_paths else None
+    )
+    migration_result = build_migration_result(revisions, baseline_schema)
     if not model_schema and migration_result.schema:
         # Every migration table would be reported as orphaned. That is a
         # configuration problem (wrong models path or base class), not drift.
@@ -467,8 +469,13 @@ def _analyze_for_feedback(repo_path: Path) -> list[DriftFinding]:
                         tree.versions_dir,
                         load_model_tablenames(tree.model_paths, tree.base_classes),
                     )
-                migration_schema, chain_findings = build_migration_schema(revisions)
-                combined.extend(compare_schemas(model_schema, migration_schema) + chain_findings)
+                baseline = (
+                    load_model_schema(tree.baseline_model_paths, None)
+                    if tree.baseline_model_paths
+                    else None
+                )
+                result = build_migration_result(revisions, baseline)
+                combined.extend(compare_schemas(model_schema, result.schema) + result.findings)
     finally:
         sys.path.remove(str(repo_path))
 

@@ -242,3 +242,60 @@ def test_zero_model_tables_with_migration_tables_is_a_config_error(tmp_path: Pat
     assert payload["status"] == "error", payload
     assert "no model tables found" in payload["error"], payload
     assert payload["findings"] == []
+
+
+def _baseline_layout(root: Path, config: str) -> None:
+    """MLflow layout: the first tables come from ``create_all()`` on a
+    separate initial-models module, and migrations only alter them."""
+    _models(root)
+    (root / "initial_models.py").write_text(
+        "from sqlalchemy import Column, Integer\n"
+        "from sqlalchemy.orm import declarative_base\n"
+        "Base = declarative_base()\n"
+        "class Widget(Base):\n"
+        '    __tablename__ = "widgets"\n'
+        "    id = Column(Integer, primary_key=True)\n",
+        encoding="utf-8",
+    )
+    (root / "alembic.ini").write_text("[alembic]\nscript_location = alembic\n")
+    versions = root / "alembic" / "versions"
+    versions.mkdir(parents=True)
+    (versions / "0001.py").write_text(
+        "from alembic import op\nimport sqlalchemy as sa\n"
+        'revision = "0001"\ndown_revision = None\n'
+        "def upgrade() -> None:\n"
+        '    op.add_column("widgets", sa.Column("name", sa.String(length=50), nullable=False))\n'
+    )
+    (root / ".gravitar.yml").write_text(config, encoding="utf-8")
+
+
+def test_baseline_models_seed_the_starting_schema(tmp_path: Path) -> None:
+    _baseline_layout(
+        tmp_path,
+        "models:\n  paths: ['models']\nalembic:\n  baseline_models: ['initial_models']\n",
+    )
+
+    payload = run_check(tmp_path)
+
+    assert payload["status"] == "clean", payload
+
+
+def test_without_baseline_models_the_table_is_missing(tmp_path: Path) -> None:
+    """Same layout without the option: the pre-existing behavior is kept."""
+    _baseline_layout(tmp_path, "models:\n  paths: ['models']\n")
+
+    payload = run_check(tmp_path)
+
+    assert payload["status"] == "drift", payload
+
+
+def test_baseline_models_must_be_a_list(tmp_path: Path) -> None:
+    _baseline_layout(
+        tmp_path,
+        "models:\n  paths: ['models']\nalembic:\n  baseline_models: 'initial_models'\n",
+    )
+
+    payload = run_check(tmp_path)
+
+    assert payload["status"] == "error", payload
+    assert "baseline_models" in payload["error"], payload

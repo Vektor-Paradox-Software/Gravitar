@@ -47,6 +47,12 @@ Controls where Gravitar finds your migration history.
 | --- | --- | --- | --- |
 | `alembic.config` | `str` | `"alembic.ini"` | Path to `alembic.ini`, relative to the repository root. Read only to extract `script_location`. |
 | `alembic.script_location` | `str \| null` | `null` (read from `alembic.ini`) | Overrides `script_location` directly, skipping `alembic.ini` entirely. The `versions/` subdirectory under this path is what gets parsed. |
+| `alembic.versions_dir` | `str \| null` | `null` | Points directly at the versions directory, relative to the repository root. Overrides `config` and `script_location`. For projects with no `alembic.ini` (Flask-Migrate). |
+| `alembic.baseline_models` | `list[str]` | `[]` | Importable model modules whose tables exist before the first migration. Use it when the project creates its first tables with `metadata.create_all()` and then runs `alembic upgrade`. Gravitar starts the migration replay from those tables instead of an empty schema. |
+
+A relative `script_location` in `alembic.ini` is resolved against the ini's
+directory first and then against the repository root, matching how Alembic
+resolves it from the directory it runs in.
 
 ```yaml
 alembic:

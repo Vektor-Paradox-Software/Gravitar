@@ -15,6 +15,7 @@ should prefer `schema.parsers.alembic_parser` directly.
 
 from __future__ import annotations
 
+import copy
 import itertools
 from collections import defaultdict, deque
 from collections.abc import Callable
@@ -422,8 +423,10 @@ _OP_HANDLERS: dict[str, _OpHandler] = {
 }
 
 
-def _apply_operations(order: list[str], by_id: dict[str, Revision]) -> Schema:
-    schema: Schema = {}
+def _apply_operations(
+    order: list[str], by_id: dict[str, Revision], initial_schema: Schema | None = None
+) -> Schema:
+    schema: Schema = copy.deepcopy(initial_schema) if initial_schema else {}
     for revision_id in order:
         for op in by_id[revision_id].operations:
             handler = _OP_HANDLERS.get(op.op)
@@ -462,15 +465,18 @@ def _is_inert_sql(sql: str) -> bool:
 
 
 def _apply_operations_with_raw_sql(
-    order: list[str], by_id: dict[str, Revision]
+    order: list[str], by_id: dict[str, Revision], initial_schema: Schema | None = None
 ) -> tuple[Schema, list[DriftFinding], list[Unresolved]]:
     """SPEC-16 amendment R12: interleaves raw-SQL classification with ordinary
     op replay in revision order. A recognizable DDL raw SQL op mutates the
     schema state alongside native ops; an inert DML statement emits nothing;
     a dynamic ``op.execute(variable)`` becomes a note; an unrecognized DDL
     stays a warning finding (previously the only path).
+
+    ``initial_schema`` is the state before the first revision (tables a
+    project creates with ``create_all()``); it is copied, never mutated.
     """
-    schema: Schema = {}
+    schema: Schema = copy.deepcopy(initial_schema) if initial_schema else {}
     findings: list[DriftFinding] = []
     notes: list[Unresolved] = []
     for revision_id in order:
@@ -590,7 +596,9 @@ class MigrationResult:
     coverage: Coverage
 
 
-def build_migration_result(revisions: list[Revision]) -> MigrationResult:
+def build_migration_result(
+    revisions: list[Revision], initial_schema: Schema | None = None
+) -> MigrationResult:
     """Full-fidelity version of :func:`build_migration_schema`: returns the
     schema and findings as before, plus the aggregated unresolved notes,
     per-table taint, and coverage counts (SPEC-16 v1.0 §4 / R7).
@@ -630,7 +638,9 @@ def build_migration_result(revisions: list[Revision]) -> MigrationResult:
     if len(heads) > 1:
         head_schemas = {
             head: _apply_operations(
-                _topological_order(_ancestors_of(head, by_id, reachable), children), by_id
+                _topological_order(_ancestors_of(head, by_id, reachable), children),
+                by_id,
+                initial_schema,
             )
             for head in heads
         }
@@ -640,7 +650,7 @@ def build_migration_result(revisions: list[Revision]) -> MigrationResult:
     # SQL into one pass so recovered DDL actually updates schema state
     # (previously raw SQL only produced findings, never applied).
     schema, raw_sql_findings, raw_sql_notes = _apply_operations_with_raw_sql(
-        _topological_order(reachable, children), by_id
+        _topological_order(reachable, children), by_id, initial_schema
     )
     findings.extend(raw_sql_findings)
     notes.extend(raw_sql_notes)
