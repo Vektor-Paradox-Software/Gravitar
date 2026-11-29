@@ -1,53 +1,98 @@
 name: release
 
-# Publishes to PyPI through Trusted Publishing (OIDC). No API token is stored
-# in GitHub. Runs only when a maintainer pushes a version tag, and the publish
-# job waits for approval on the protected `pypi` environment.
+# Publishes to PyPI through Trusted Publishing (OIDC). No PyPI API token is
+# stored in GitHub. The workflow runs only when a version tag (vX.Y.Z) is
+# pushed. Tag creation is limited to maintainers by the repository's tag
+# ruleset, and the publish job waits for a required reviewer on the protected
+# `pypi` environment.
+#
+# Order: full test suite and security checks, then build and verify the
+# artifacts, then publish. Publishing never starts if an earlier job fails.
 on:
   push:
-    tags: ["v*"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
 
-permissions:
-  contents: read
+# Nothing by default. Each job asks for the minimum it needs.
+permissions: {}
+
+# One release at a time; a second tag push waits instead of racing.
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
+  tests:
+    permissions:
+      contents: read # check out the tagged commit
+    uses: ./.github/workflows/test.yml
+
+  security:
+    permissions:
+      contents: read # check out the tagged commit
+    uses: ./.github/workflows/security.yml
+
   build:
+    needs: [tests, security]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read # check out the tagged commit
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+          fetch-depth: 0 # full history, to confirm the tag is on main
 
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
 
+      - name: Confirm the tagged commit is on main
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Tag $GITHUB_REF_NAME points at a commit that is not on main"
+            exit 1
+          fi
+
+      - name: Confirm the tag matches the package version
+        run: |
+          version="$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          module_version="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' src/gravitar/__init__.py)"
+          if [ "v${version}" != "$GITHUB_REF_NAME" ] || [ "$module_version" != "$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME, pyproject.toml ${version} and __version__ ${module_version} must agree"
+            exit 1
+          fi
+
       - name: Build sdist and wheel
         run: |
-          python -m pip install build twine
+          python -m pip install "build==1.6.1" "twine==7.0.0"
           python -m build
-          python -m twine check dist/*
+          python -m twine check --strict dist/*
 
-      - name: List package contents
-        run: |
-          tar tzf dist/*.tar.gz
-          python -m zipfile -l dist/*.whl
+      - name: Verify package contents
+        run: python .github/scripts/check_dist.py dist
+
+      - name: Record artifact hashes
+        run: sha256sum dist/* | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dist
           path: dist/
           if-no-files-found: error
+          retention-days: 30
 
   publish:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment:
       name: pypi
       url: https://pypi.org/project/gravitar/
     permissions:
-      # Required for Trusted Publishing: lets this job request a short-lived
-      # OIDC token that PyPI exchanges for a one-time upload credential.
+      # Trusted Publishing: request a short-lived OIDC token that PyPI
+      # exchanges for a one-time upload credential. No other scope.
       id-token: write
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0

@@ -1,0 +1,9 @@
+# Changes to release-critical files need review from the maintainer account.
+# Enforced when the main branch ruleset has "Require review from Code Owners"
+# turned on.
+/.github/                   @ecneipling12
+/pyproject.toml             @ecneipling12
+/LICENSE                    @ecneipling12
+/SECURITY.md                @ecneipling12
+/CHANGELOG.md               @ecneipling12
+/src/gravitar/__init__.py   @ecneipling12
