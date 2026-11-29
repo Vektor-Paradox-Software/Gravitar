@@ -430,6 +430,11 @@ def check_cmd(
     # anything the user can act on.
     if errors:
         sys.exit(EXIT_DRIFT)
+    # A migration file that could not be parsed was skipped, so the result
+    # covers only part of the history. That must not read as a clean pass:
+    # exit "incomplete" whether or not --strict-coverage is set.
+    if merged_coverage["revisions_skipped"]:
+        sys.exit(EXIT_INCOMPLETE)
     if warnings and warnings_as_nonzero:
         sys.exit(EXIT_WARNINGS_ONLY)
     # SPEC-16 Amendment R7 / T5: a clean run with incomplete coverage must

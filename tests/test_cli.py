@@ -10,6 +10,7 @@ from gravitar.errors import (
     EXIT_ANALYSIS_ERROR,
     EXIT_CONFIG_ERROR,
     EXIT_DRIFT,
+    EXIT_INCOMPLETE,
     EXIT_SUCCESS,
     EXIT_WARNINGS_ONLY,
 )
@@ -128,8 +129,9 @@ def test_check_invalid_migration_syntax_surfaces_as_a_parse_error_note(tmp_path:
 
     result = CliRunner().invoke(main, ["check", str(tmp_path), "--no-color"])
 
-    # Run completed — exit code is "clean" today (R7 will revisit per T5).
-    assert result.exit_code == EXIT_SUCCESS
+    # Run completed, but a skipped revision means the history was only
+    # partly analyzed, so the run must not pass as clean.
+    assert result.exit_code == EXIT_INCOMPLETE
     # The failure is still visible — surfaced as a parse_error note, not hidden.
     assert "0001_broken.py" in result.output
     assert "parse_error" in result.output
@@ -291,7 +293,7 @@ def test_check_invalid_migration_syntax_surfaces_in_json(tmp_path: Path) -> None
 
     result = CliRunner().invoke(main, ["check", str(tmp_path), "--format", "json"])
 
-    assert result.exit_code == EXIT_SUCCESS
+    assert result.exit_code == EXIT_INCOMPLETE  # skipped revision: incomplete
     payload = json.loads(result.output)
     assert payload["status"] == "clean"
     assert len(payload["notes"]) == 1

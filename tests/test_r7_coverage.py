@@ -59,9 +59,9 @@ def test_coverage_object_appears_in_json_output() -> None:
 
 def test_strict_coverage_fails_a_run_with_parse_error_notes(tmp_path: Path) -> None:
     """A broken migration file (R11 fault isolation) now produces a
-    parse_error note. Default behavior is to keep going (and the exit code
-    reflects actual findings only). --strict-coverage flips that: any note
-    makes the exit incomplete."""
+    parse_error note. The run keeps going and reports the file as skipped.
+    A skipped revision exits incomplete with or without --strict-coverage,
+    so a broken migration never reads as a clean pass."""
     (tmp_path / "models").mkdir()
     (tmp_path / "models" / "__init__.py").write_text("")
     (tmp_path / "alembic.ini").write_text("[alembic]\nscript_location = .\n")
@@ -73,7 +73,7 @@ def test_strict_coverage_fails_a_run_with_parse_error_notes(tmp_path: Path) -> N
         main, ["check", str(tmp_path), "--no-color", "--strict-coverage"]
     )
 
-    assert without_strict.exit_code == EXIT_SUCCESS  # R11: run continues
+    assert without_strict.exit_code == EXIT_INCOMPLETE  # skipped revision
     assert with_strict.exit_code == EXIT_INCOMPLETE  # T5: incomplete coverage fails CI
 
 

@@ -143,12 +143,12 @@ def upgrade() -> None:
     assert len(loop_notes) == 1  # one note for the whole loop, not per op
 
 
-def test_for_loop_over_non_literal_with_literal_tables_scopes_the_note(
+def test_for_loop_over_non_literal_with_literal_tables_keeps_the_note_global(
     tmp_path: Path,
 ) -> None:
-    """When the loop body ALSO names a literal table, the note is scoped
-    to it so R3 taint can demote findings on that specific table rather
-    than globally."""
+    """Even when the loop body names a literal table, the note stays global.
+    A table-scoped note would demote every finding on that table, including
+    drift the loop cannot cause, so real drift could pass CI."""
     path = tmp_path / "0001_mixed_loop.py"
     _write(
         path,
@@ -170,7 +170,7 @@ def upgrade() -> None:
 
     loop_notes = [n for n in revision.notes if n["reason"] == "loop_not_literal"]
     assert len(loop_notes) == 1
-    assert loop_notes[0]["tables"] == ["widgets"]
+    assert loop_notes[0]["tables"] is None
 
 
 # --- external_call detection ---

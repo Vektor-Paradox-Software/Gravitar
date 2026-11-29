@@ -271,3 +271,18 @@ def test_literal_sizes_still_resolve() -> None:
     assert normalize_ast_type(_parse("sa.String(length=50)")) == "varchar(50)"
     assert normalize_ast_type(_parse("sa.String()")) == "varchar"
     assert normalize_ast_type(_parse("sa.Numeric(10, 2)")) == "numeric(10,2)"
+
+
+# --- Non-literal Enum members are unknown (release blocker B3) ---
+
+
+def test_enum_with_starred_members_is_unknown() -> None:
+    assert normalize_ast_type(_parse("sa.Enum(*STATUSES, native_enum=False)")) == "unknown:Enum"
+
+
+def test_enum_with_python_enum_class_is_unknown() -> None:
+    assert normalize_ast_type(_parse("sa.Enum(RunStatus)")) == "unknown:Enum"
+
+
+def test_enum_with_literal_members_resolves() -> None:
+    assert normalize_ast_type(_parse('sa.Enum("b", "a", name="s")')) == "enum(a,b)"

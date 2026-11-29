@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import ast
 import copy
-import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -211,12 +210,14 @@ def _parse_error_revision(path: Path, exc: BaseException) -> Revision:
     """
     line = getattr(exc, "lineno", None)
     detail = _parse_error_detail(exc)
-    tables = _tables_named_in_unparsed_source(path)
+    # Global (unscoped) on purpose. The file's operations are unknown, so the
+    # note cannot claim to explain any specific finding; a scoped note would
+    # demote real drift on every table the broken file happens to mention.
+    # The run reports the file as skipped and exits non-zero instead.
     note = make_unresolved(
         "parse_error",
         detail,
         SourceLocation(file=str(path), line=line, revision_id=None),
-        tables=tables or None,
     )
     return Revision(
         revision=None,
@@ -225,32 +226,6 @@ def _parse_error_revision(path: Path, exc: BaseException) -> Revision:
         source_file=str(path),
         notes=[note],
     )
-
-
-_UNPARSED_TABLE_CALL = re.compile(
-    # Table-level calls name the table first on any receiver. Column-level
-    # calls name the table first only on ``op`` (on a batch receiver the
-    # first argument is the column).
-    r"(?:\b(?:create_table|drop_table|batch_alter_table)"
-    r"|\bop\.(?:add_column|alter_column|drop_column))"
-    r"\(\s*[\"']([A-Za-z_][A-Za-z0-9_]*)[\"']"
-)
-
-
-def _tables_named_in_unparsed_source(path: Path) -> list[str]:
-    """Table names passed as string literals to table-level ``op`` calls in a
-    file that failed to parse.
-
-    The file's operations are unknown, so findings on these tables may be
-    explained by it; scoping the ``parse_error`` note to them demotes those
-    findings to review. If no table is named this way the note stays global,
-    which lowers confidence but demotes nothing.
-    """
-    try:
-        text = path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return []
-    return sorted(set(_UNPARSED_TABLE_CALL.findall(text)))
 
 
 def _parse_error_detail(exc: BaseException) -> str:
@@ -708,9 +683,11 @@ def _walk_for(stmt: ast.For, batch_table: str | None, ctx: _WalkContext) -> None
 
     Otherwise, descend into the body as before (so op calls inside are
     still seen rather than silently dropped) AND emit a single
-    ``loop_not_literal`` note scoped to any literal tables mentioned in
-    the body — SPEC-16 v1.0 §4 explicitly says "one note for the whole
-    loop", not one per op.
+    ``loop_not_literal`` note for the whole loop (SPEC-16 v1.0 §4: one
+    note per loop, not one per op). The note is global: it lowers
+    confidence but demotes nothing. A table-scoped note would demote every
+    finding on the table, including drift the loop cannot have caused (a
+    type change on a column defined elsewhere), so real drift could pass CI.
     """
     loop_var = stmt.target.id if isinstance(stmt.target, ast.Name) else None
     literal_items = _loop_literal_items(stmt.iter, ctx.constants)
@@ -732,24 +709,14 @@ def _walk_for(stmt: ast.For, batch_table: str | None, ctx: _WalkContext) -> None
         # a loop over a non-literal that happens to just log things
         # shouldn't lower analysis confidence.
         source = SourceLocation(file=ctx.source_file, line=stmt.lineno, revision_id=ctx.revision)
+        # Unscoped by design; see the docstring.
         ctx.notes.append(
             make_unresolved(
                 "loop_not_literal",
                 "for loop over a non-literal iterable; ops inside may not be fully resolved",
                 source,
-                tables=_loop_note_tables(body_tables, batch_table),
             )
         )
-
-
-def _loop_note_tables(body_tables: set[str], batch_table: str | None) -> list[str] | None:
-    """Tables a ``loop_not_literal`` note explains. Inside a
-    ``batch_alter_table`` block every op targets the batch table, so the note
-    is scoped to it even when the body names no table literally."""
-    tables = set(body_tables)
-    if batch_table is not None:
-        tables.add(batch_table)
-    return sorted(tables) if tables else None
 
 
 def _loop_literal_items(

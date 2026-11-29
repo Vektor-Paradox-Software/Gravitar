@@ -433,6 +433,11 @@ def normalize_ast_type(node: ast.expr, custom_types: dict[str, str] | None = Non
         return effective[type_name]
     args, kwargs = _literal_call_args(node)
     canonical = _canonicalize_name(type_name)
+    if canonical == "Enum" and _has_non_literal_enum_values(node):
+        # ``sa.Enum(*STATUSES)`` or ``sa.Enum(MyPyEnum)``: the members can't
+        # be read statically. Reporting ``enum()`` would compare a made-up
+        # empty enum against the model at full confidence.
+        return f"unknown:{type_name}"
     if _has_non_literal_size(canonical, node):
         # ``sa.String(length=MAX_LEN)`` with ``MAX_LEN`` defined elsewhere:
         # the size can't be read, so the type is unknown rather than an
@@ -462,3 +467,14 @@ def _has_non_literal_size(canonical: str, node: ast.Call) -> bool:
         except ValueError:
             return True
     return False
+
+
+def _has_non_literal_enum_values(node: ast.Call) -> bool:
+    """True if an ``Enum(...)`` call has no positional values, or any value
+    that is not a string literal (a starred list, a name, a Python enum
+    class). Keyword arguments (``name=``, ``native_enum=``) don't matter."""
+    if not node.args:
+        return True
+    return not all(
+        isinstance(arg, ast.Constant) and isinstance(arg.value, str) for arg in node.args
+    )

@@ -6,9 +6,15 @@ the corrected behavior end to end.
 
 from __future__ import annotations
 
+import json
+import subprocess
+import sys
 from pathlib import Path
+from typing import Any
 
 from pipeline_helpers import run_check
+
+from gravitar.errors import EXIT_DRIFT, EXIT_INCOMPLETE
 
 
 def _models(root: Path) -> None:
@@ -157,46 +163,83 @@ def test_loop_over_module_constant_in_batch_unrolls(tmp_path: Path) -> None:
     assert payload["status"] == "clean", payload
 
 
-def test_unresolvable_loop_in_batch_demotes_to_review(tmp_path: Path) -> None:
-    """A loop Gravitar cannot unroll inside a batch block is scoped to the
-    batch table, so the findings it explains move to the review tier."""
+def test_unresolvable_loop_in_batch_does_not_demote(tmp_path: Path) -> None:
+    """A loop Gravitar cannot unroll produces a global note. The findings it
+    might explain stay at error level: a loop note never hides drift."""
     _batch_loop_layout(tmp_path, "load_fields()")
 
-    payload = run_check(tmp_path)
+    rc, payload = _check(tmp_path)
 
-    errors = [
-        f for f in payload["findings"] if f["severity"] == "error" and f.get("kind") != "review"
-    ]
-    assert errors == [], payload
+    errors = _failing_errors(payload)
+    assert {f["column"] for f in errors} == {"prep_seconds", "cook_seconds"}, payload
     notes = [n for n in payload["notes"] if n["reason"] == "loop_not_literal"]
-    assert notes and notes[0]["tables"] == ["widgets"], payload
+    assert notes and notes[0]["tables"] is None, payload
+    assert rc == EXIT_DRIFT
 
 
-def test_unparseable_revision_demotes_findings_on_tables_it_names(tmp_path: Path) -> None:
-    """A revision with a syntax error is isolated. Tables it names in
-    ``op`` calls get review-tier findings, not error-tier ones, because the
-    broken file may be what creates them."""
-    _models(tmp_path)
-    (tmp_path / "alembic.ini").write_text("[alembic]\nscript_location = alembic\n")
-    versions = tmp_path / "alembic" / "versions"
-    versions.mkdir(parents=True)
-    (versions / "0001.py").write_text(
-        "from alembic import op\nimport sqlalchemy as sa\n"
-        'revision = "0001"\ndown_revision = None\n'
-        "def upgrade() -> None:\n"
-        '    op.create_table("widgets",\n'
-        '        sa.Column("id", sa.Integer(), primary_key=True)\n'
-        "    # missing closing paren\n"
-    )
+def test_unresolvable_loop_does_not_hide_unrelated_drift_on_its_table(tmp_path: Path) -> None:
+    """Release blocker B2. The loop can only add columns, yet a table-scoped
+    note used to demote a type change on a column defined literally in an
+    earlier migration, and the run exited 0."""
+    _loop_on_table_layout(tmp_path, batch=True)
 
-    payload = run_check(tmp_path)
+    rc, payload = _check(tmp_path)
 
-    errors = [
-        f for f in payload["findings"] if f["severity"] == "error" and f.get("kind") != "review"
-    ]
-    assert errors == [], payload
+    mismatches = [f for f in _failing_errors(payload) if f["category"] == "type_mismatch"]
+    assert [(f["table"], f["column"]) for f in mismatches] == [("widgets", "name")], payload
+    assert not [f for f in payload["findings"] if f["kind"] == "review"], payload
+    assert rc == EXIT_DRIFT
+
+
+def test_unresolvable_loop_naming_its_table_does_not_hide_drift(tmp_path: Path) -> None:
+    """Same as above for ``op.add_column("widgets", c)`` outside a batch
+    block (the table is named literally in the loop body)."""
+    _loop_on_table_layout(tmp_path, batch=False)
+
+    rc, payload = _check(tmp_path)
+
+    assert any(f["category"] == "type_mismatch" for f in _failing_errors(payload)), payload
+    assert rc == EXIT_DRIFT
+
+
+def test_unparseable_revision_does_not_hide_findings(tmp_path: Path) -> None:
+    """Release blocker B1. A revision with a syntax error is isolated and
+    reported as skipped. Findings on the tables it names are not demoted."""
+    _broken_revision_layout(tmp_path)
+
+    rc, payload = _check(tmp_path)
+
+    errors = _failing_errors(payload)
+    assert {(f["category"], f["column"]) for f in errors} == {
+        ("type_mismatch", "name"),
+        ("missing_column", "extra"),
+    }, payload
     notes = [n for n in payload["notes"] if n["reason"] == "parse_error"]
-    assert notes and notes[0]["tables"] == ["widgets"], payload
+    assert notes and notes[0]["tables"] is None, payload
+    assert payload["coverage"]["revisions_skipped"] == 1
+    assert rc == EXIT_DRIFT
+
+
+def test_unparseable_revision_alone_exits_incomplete(tmp_path: Path) -> None:
+    """With no other drift, a skipped revision still fails the run with
+    exit 11 (incomplete) instead of passing as clean."""
+    _broken_revision_layout(tmp_path, drift=False)
+
+    rc, payload = _check(tmp_path)
+
+    assert payload["findings"] == [], payload
+    assert payload["coverage"]["revisions_skipped"] == 1
+    assert rc == EXIT_INCOMPLETE
+
+
+def test_unparseable_revision_sarif_keeps_error_level(tmp_path: Path) -> None:
+    _broken_revision_layout(tmp_path)
+
+    rc, sarif = _check(tmp_path, fmt="sarif")
+
+    levels = sorted(r["level"] for run in sarif["runs"] for r in run["results"])
+    assert levels == ["error", "error"], sarif
+    assert rc == EXIT_DRIFT
 
 
 def _sqlmodel_style_models(root: Path) -> None:
@@ -438,14 +481,120 @@ def test_primary_key_constraint_columns_are_not_nullable(tmp_path: Path) -> None
     assert payload["status"] == "clean", payload
 
 
-def test_parse_error_scope_ignores_column_names_on_batch_receivers() -> None:
-    """On a batch receiver the first argument is a column, not a table."""
-    from gravitar.schema.parsers.alembic_parser import _UNPARSED_TABLE_CALL
+# --- Release blockers B1 to B3: helpers and Enum tests ---
 
-    source = (
-        'with op.batch_alter_table("user") as batch_op:\n'
-        '    batch_op.drop_column("last_seen")\n'
-        'op.add_column("posts", sa.Column("x", sa.Integer()))\n'
+
+def _check(root: Path, fmt: str = "json") -> tuple[int, dict[str, Any]]:
+    result = subprocess.run(
+        [sys.executable, "-m", "gravitar", "check", str(root), "--format", fmt],
+        capture_output=True,
+        text=True,
+    )
+    payload: dict[str, Any] = json.loads(result.stdout)
+    return result.returncode, payload
+
+
+def _failing_errors(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    return [f for f in payload["findings"] if f["severity"] == "error" and f["kind"] == "fail"]
+
+
+def _widget_models(root: Path, extra: bool = True) -> None:
+    (root / "models").mkdir(parents=True, exist_ok=True)
+    (root / "models" / "__init__.py").write_text(
+        "from sqlalchemy import Column, Integer, String\n"
+        "from sqlalchemy.orm import declarative_base\n"
+        "Base = declarative_base()\n"
+        "class Widget(Base):\n"
+        '    __tablename__ = "widgets"\n'
+        "    id = Column(Integer, primary_key=True)\n"
+        f"    name = Column(String({80 if extra else 50}), nullable=False)\n"
+        + ("    extra = Column(Integer)\n" if extra else ""),
+        encoding="utf-8",
+    )
+    (root / "alembic.ini").write_text("[alembic]\nscript_location = alembic\n")
+    versions = root / "alembic" / "versions"
+    versions.mkdir(parents=True)
+    (versions / "0001.py").write_text(
+        "from alembic import op\nimport sqlalchemy as sa\n"
+        'revision = "0001"\ndown_revision = None\n'
+        "def upgrade() -> None:\n"
+        '    op.create_table("widgets",\n'
+        '        sa.Column("id", sa.Integer(), primary_key=True),\n'
+        '        sa.Column("name", sa.String(length=50), nullable=False))\n'
     )
 
-    assert sorted(set(_UNPARSED_TABLE_CALL.findall(source))) == ["posts", "user"]
+
+def _loop_on_table_layout(root: Path, batch: bool) -> None:
+    _widget_models(root)
+    body = (
+        '    with op.batch_alter_table("widgets") as batch_op:\n'
+        "        for column in load_columns():\n"
+        "            batch_op.add_column(column)\n"
+        if batch
+        else '    for column in load_columns():\n        op.add_column("widgets", column)\n'
+    )
+    (root / "alembic" / "versions" / "0002.py").write_text(
+        "from alembic import op\nfrom elsewhere import load_columns\n"
+        'revision = "0002"\ndown_revision = "0001"\n'
+        "def upgrade() -> None:\n" + body
+    )
+
+
+def _broken_revision_layout(root: Path, drift: bool = True) -> None:
+    _widget_models(root, extra=drift)
+    (root / "alembic" / "versions" / "0002.py").write_text(
+        "from alembic import op\nimport sqlalchemy as sa\n"
+        'revision = "0002"\ndown_revision = "0001"\n'
+        "def upgrade() -> None:\n"
+        '    with op.batch_alter_table("widgets") as batch_op:\n'
+        '        batch_op.add_column(sa.Column("other", sa.Integer())\n'
+    )
+
+
+def _enum_layout(root: Path, values: str, model_type: str) -> None:
+    (root / "models").mkdir(parents=True, exist_ok=True)
+    (root / "models" / "__init__.py").write_text(
+        "from sqlalchemy import Column, Integer, String, Enum\n"
+        "from sqlalchemy.orm import declarative_base\n"
+        "Base = declarative_base()\n"
+        "class Run(Base):\n"
+        '    __tablename__ = "runs"\n'
+        "    id = Column(Integer, primary_key=True)\n"
+        f"    status = Column({model_type})\n",
+        encoding="utf-8",
+    )
+    (root / "alembic.ini").write_text("[alembic]\nscript_location = alembic\n")
+    versions = root / "alembic" / "versions"
+    versions.mkdir(parents=True)
+    (versions / "0001.py").write_text(
+        "from alembic import op\nimport sqlalchemy as sa\nfrom elsewhere import STATUSES\n"
+        'revision = "0001"\ndown_revision = None\n'
+        "def upgrade() -> None:\n"
+        '    op.create_table("runs",\n'
+        '        sa.Column("id", sa.Integer(), primary_key=True),\n'
+        f'        sa.Column("status", sa.Enum({values}, native_enum=False)))\n'
+    )
+
+
+def test_enum_with_starred_values_is_unknown_not_a_mismatch(tmp_path: Path) -> None:
+    """Release blocker B3 (MLflow ``runs.status``). ``Enum(*STATUSES)`` used
+    to read as ``enum()`` and produce a confidence-1.0 type mismatch even
+    when the model matched the database."""
+    _enum_layout(tmp_path, "*STATUSES", "String(9)")
+
+    rc, payload = _check(tmp_path)
+
+    status = [f for f in payload["findings"] if f["column"] == "status"]
+    assert [f["category"] for f in status] == ["unknown_type"], payload
+    assert status[0]["severity"] == "warning"
+    assert not _failing_errors(payload), payload
+    assert rc == 0
+
+
+def test_enum_with_literal_values_still_compares(tmp_path: Path) -> None:
+    _enum_layout(tmp_path, '"A", "B"', 'Enum("A", "B")')
+
+    rc, payload = _check(tmp_path)
+
+    assert payload["status"] == "clean", payload
+    assert rc == 0
