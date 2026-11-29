@@ -360,11 +360,18 @@ def _discover_versions_dir(
         parser.read(alembic_config_path)
         script_location = parser.get("alembic", "script_location", fallback="alembic")
         script_path = Path(script_location)
-        if not script_path.is_absolute():
-            # Relative script_location is relative to the ini's directory,
-            # matching Alembic's own behavior — not to the repo root.
-            script_path = alembic_config_path.parent / script_path
-        versions_dir = script_path / "versions"
+        if script_path.is_absolute():
+            versions_dir = script_path / "versions"
+        else:
+            # Alembic resolves a relative script_location against the working
+            # directory it runs from, which is usually the ini's directory but
+            # can be the repo root (an ini kept in a subdirectory and run from
+            # the root). Try the ini's directory first, then the repo root.
+            candidates = [
+                alembic_config_path.parent / script_path / "versions",
+                repo_path / script_path / "versions",
+            ]
+            versions_dir = next((c for c in candidates if c.is_dir()), candidates[0])
 
     if not versions_dir.is_dir():
         # A missing versions/ directory would otherwise parse as an empty migration
