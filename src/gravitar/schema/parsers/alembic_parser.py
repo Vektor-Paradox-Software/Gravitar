@@ -1343,6 +1343,19 @@ def _resolve_call(call: ast.Call) -> Operation:
             for spec in [_resolve_column_call(arg)]
             if spec is not None
         ]
+        # A table-level ``PrimaryKeyConstraint("a", "b")`` makes its columns
+        # primary key columns, which the database stores as NOT NULL.
+        pk_names = {
+            name
+            for arg in args[1:]
+            if isinstance(arg, ast.Call) and _call_name(arg) == "PrimaryKeyConstraint"
+            for name in (_literal(a) for a in arg.args)
+            if isinstance(name, str)
+        }
+        for column_spec in columns:
+            if column_spec.name in pk_names:
+                column_spec.primary_key = True
+                column_spec.nullable = False
         return Operation(op=op_name, line=line, table=_string_arg(args, 0), columns=columns)
 
     if op_name == "add_column":

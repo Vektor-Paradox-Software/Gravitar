@@ -405,3 +405,34 @@ def test_function_defined_inside_upgrade_is_inlined(tmp_path: Path) -> None:
     payload = run_check(tmp_path)
 
     assert payload["status"] == "clean", payload
+
+
+def test_primary_key_constraint_columns_are_not_nullable(tmp_path: Path) -> None:
+    """MLflow: ``Column("key", String(250))`` plus a table-level
+    ``PrimaryKeyConstraint("key", ...)``. The column is NOT NULL."""
+    (tmp_path / "models").mkdir()
+    (tmp_path / "models" / "__init__.py").write_text(
+        "from sqlalchemy import Column, String, PrimaryKeyConstraint\n"
+        "from sqlalchemy.orm import declarative_base\n"
+        "Base = declarative_base()\n"
+        "class M(Base):\n"
+        '    __tablename__ = "metrics"\n'
+        "    key = Column(String(250), primary_key=True)\n"
+        "    run = Column(String(32), primary_key=True)\n"
+    )
+    (tmp_path / "alembic.ini").write_text("[alembic]\nscript_location = alembic\n")
+    versions = tmp_path / "alembic" / "versions"
+    versions.mkdir(parents=True)
+    (versions / "0001.py").write_text(
+        "from alembic import op\nimport sqlalchemy as sa\n"
+        'revision = "0001"\ndown_revision = None\n'
+        "def upgrade() -> None:\n"
+        '    op.create_table("metrics",\n'
+        '        sa.Column("key", sa.String(length=250)),\n'
+        '        sa.Column("run", sa.String(length=32), nullable=False),\n'
+        '        sa.PrimaryKeyConstraint("key", "run", name="metric_pk"))\n'
+    )
+
+    payload = run_check(tmp_path)
+
+    assert payload["status"] == "clean", payload
