@@ -64,17 +64,19 @@ merge gate:
   constraints, server defaults, comments, views, triggers, and database-level
   enums are not compared, so drift in those objects is not reported.
 - **Databases and ORMs.** PostgreSQL type semantics only. SQLAlchemy 2.0 or
-  later. SQLModel models are not yet recognized: such a run reports
-  `0 tables` analyzed, and its findings should not be trusted.
+  later, including SQLModel. If no model table is found while the
+  migrations create tables, Gravitar stops with a configuration error
+  instead of reporting drift.
 - **Schemas created outside migrations.** If your project creates its base
   tables with `metadata.create_all()` and only later changes go through
-  Alembic, Gravitar reports those base tables and columns as missing. Use
-  `gravitar baseline set` or `exclude.tables` in `.gravitar.yml` for them.
+  Alembic, list the module that defines those tables under
+  `alembic.baseline_models` in `.gravitar.yml`. Without it, Gravitar reports
+  those base tables and columns as missing.
 - **Migration code that cannot be read statically.** Dynamic SQL, loops over
-  values Gravitar cannot resolve, helper functions defined in other modules,
-  and similar patterns produce notes and lower confidence. Some of these
-  cases can still produce error-level findings. Check the coverage line and
-  notes before acting on a result.
+  values defined in other modules, helper functions imported from other
+  modules, and similar patterns produce notes and lower confidence. Some of
+  these cases can still produce error-level findings. Check the coverage line
+  and notes before acting on a result.
 - **Configuration.** Zero-config discovery expects an `alembic.ini` at the
   repository root and models in `models/` or `app/models/`. Flask-Migrate
   projects and repositories with `alembic.ini` elsewhere need a

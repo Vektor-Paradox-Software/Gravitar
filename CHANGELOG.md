@@ -5,6 +5,34 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning:
 
 ## [Unreleased]
 
+### Fixed
+- Fewer false findings on real projects. Gravitar now reads more of the
+  migration shapes found in open-source projects: table names written as
+  `Model.__tablename__`, `op.create_table(...)` assigned to a variable, loops
+  over module-level name lists (including f-string column names), one-line
+  helper functions, helpers that use the module-level `op`, functions defined
+  inside `upgrade()`, and table-level `PrimaryKeyConstraint` columns.
+- When several configured model modules share one declarative base, tables
+  from every module are now analyzed.
+- SQLModel models are now recognized.
+- A relative `script_location` in an `alembic.ini` kept below the repository
+  root now resolves the way Alembic resolves it.
+- A `String` or `Numeric` size that is not a literal is reported as an unknown
+  type instead of an unsized type that then mismatches the model.
+- A migration file that cannot be parsed now moves findings on the tables it
+  names to the review tier instead of failing CI on them.
+- Notes and findings from inlined helper code point at the helper's own lines.
+
+### Added
+- `alembic.baseline_models` in `.gravitar.yml`: model modules whose tables
+  exist before the first migration, for projects that call
+  `metadata.create_all()` before `alembic upgrade`.
+
+### Changed
+- A run that finds no model tables while the migrations create tables now
+  exits with a configuration error (exit `2`) instead of reporting every
+  migration table as drift.
+
 ### Documentation
 - README, GitHub Actions guide, and package metadata now describe Gravitar as
   an early release that is not yet validated as a blocking merge gate, and
