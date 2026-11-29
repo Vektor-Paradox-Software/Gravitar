@@ -25,6 +25,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning:
 - Notes and findings from inlined helper code point at the helper's own lines.
 
 ### Added
+- The minimum supported SQLAlchemy is now 2.0.1 (was 2.0). SQLAlchemy 2.0.0
+  cannot evaluate some `Mapped[Literal[...]]` model annotations. The test
+  suite runs against every dependency's lowest supported version using
+  `tests/constraints-minimum.txt`.
 - `alembic.baseline_models` in `.gravitar.yml`: model modules whose tables
   exist before the first migration, for projects that call
   `metadata.create_all()` before `alembic upgrade`.

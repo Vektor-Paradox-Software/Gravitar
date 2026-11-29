@@ -1,0 +1,9 @@
+# Lowest supported versions of Gravitar's runtime dependencies, matching the
+# lower bounds in pyproject.toml. Install with
+#   pip install -c tests/constraints-minimum.txt -e ".[dev]"
+# to run the suite against them. tests/test_dependency_floor.py keeps this
+# file and pyproject.toml in step.
+sqlalchemy==2.0.1
+alembic==1.13.0
+pyyaml==6.0
+click==8.1.0

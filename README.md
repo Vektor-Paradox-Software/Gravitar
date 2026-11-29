@@ -66,7 +66,7 @@ merge gate:
   migration revision chain. Indexes, foreign keys, unique and check
   constraints, server defaults, comments, views, triggers, and database-level
   enums are not compared, so drift in those objects is not reported.
-- **Databases and ORMs.** PostgreSQL type semantics only. SQLAlchemy 2.0 or
+- **Databases and ORMs.** PostgreSQL type semantics only. SQLAlchemy 2.0.1 or
   later, including SQLModel. If no model table is found while the
   migrations create tables, Gravitar stops with a configuration error
   instead of reporting drift.
