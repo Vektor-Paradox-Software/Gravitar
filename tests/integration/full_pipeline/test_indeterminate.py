@@ -282,3 +282,190 @@ def test_mark_indeterminate_respects_exclusions_and_other_tables() -> None:
     assert mark_indeterminate([_finding()], [excluded])[0]["kind"] == "fail"
     assert mark_indeterminate([_finding()], [elsewhere])[0]["kind"] == "fail"
     assert mark_indeterminate([_finding()], [])[0]["kind"] == "fail"
+
+
+# --- Unparseable migration files (decision 4) ---------------------------------
+#
+# A file that cannot be parsed is skipped. Its operations and its place in the
+# chain are unknown, so it could have added any column or created any table.
+# Combinations of confirmed findings, indeterminate findings, and skipped
+# files, with the exit code each must produce.
+
+
+def _broken_file_layout(
+    root: Path,
+    *,
+    missing_column: bool = False,
+    missing_table: bool = False,
+    type_drift: bool = False,
+    broken: bool = True,
+) -> None:
+    (root / "models").mkdir(parents=True)
+    name_type = "String(80)" if type_drift else "String(50)"
+    (root / "models" / "__init__.py").write_text(
+        "from sqlalchemy import Column, Integer, String\n"
+        "from sqlalchemy.orm import declarative_base\n"
+        "Base = declarative_base()\n"
+        "class Widget(Base):\n"
+        '    __tablename__ = "widgets"\n'
+        "    id = Column(Integer, primary_key=True)\n"
+        f"    name = Column({name_type})\n"
+        + ("    extra = Column(Integer)\n" if missing_column else "")
+        + (
+            "class Gadget(Base):\n"
+            '    __tablename__ = "gadgets"\n'
+            "    id = Column(Integer, primary_key=True)\n"
+            if missing_table
+            else ""
+        ),
+        encoding="utf-8",
+    )
+    (root / "alembic.ini").write_text("[alembic]\nscript_location = alembic\n")
+    versions = root / "alembic" / "versions"
+    versions.mkdir(parents=True)
+    (versions / "0001.py").write_text(
+        "from alembic import op\nimport sqlalchemy as sa\n"
+        'revision = "0001"\ndown_revision = None\n'
+        "def upgrade() -> None:\n"
+        '    op.create_table("widgets",\n'
+        '        sa.Column("id", sa.Integer(), primary_key=True),\n'
+        '        sa.Column("name", sa.String(length=50)))\n'
+    )
+    if broken:
+        (versions / "0002.py").write_text(
+            "from alembic import op\nimport sqlalchemy as sa\n"
+            'revision = "0002"\ndown_revision = "0001"\n'
+            "def upgrade() -> None:\n"
+            '    op.add_column("widgets", sa.Column("extra", sa.Integer())\n'
+        )
+
+
+def _summary(payload: dict[str, Any]) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
+    confirmed = {
+        (f["category"], f["column"] or f["table"])
+        for f in payload["findings"]
+        if f["kind"] == "fail" and f["severity"] == "error"
+    }
+    open_ = {
+        (f["category"], f["column"] or f["table"])
+        for f in payload["findings"]
+        if f["kind"] == "indeterminate"
+    }
+    return confirmed, open_
+
+
+def test_unparseable_file_alone_is_incomplete_not_clean(tmp_path: Path) -> None:
+    _broken_file_layout(tmp_path)
+
+    rc, payload = _json(tmp_path)
+
+    assert payload["findings"] == [], payload
+    assert payload["status"] == "incomplete"
+    assert rc == EXIT_INCOMPLETE
+
+
+def test_unparseable_file_makes_missing_column_indeterminate(tmp_path: Path) -> None:
+    _broken_file_layout(tmp_path, missing_column=True)
+
+    rc, payload = _json(tmp_path)
+
+    assert _summary(payload) == (set(), {("missing_column", "extra")}), payload
+    note_ids = [n["id"] for n in payload["notes"] if n["reason"] == "parse_error"]
+    finding = payload["findings"][0]
+    assert finding["explaining_notes"] == note_ids
+    assert finding["severity"] == "error"
+    assert finding["confidence"] > 0
+    assert finding["evidence"], finding
+    assert payload["status"] == "incomplete"
+    assert rc == EXIT_INCOMPLETE
+
+
+def test_unparseable_file_makes_missing_table_indeterminate(tmp_path: Path) -> None:
+    """The skipped file could have created the table."""
+    _broken_file_layout(tmp_path, missing_table=True)
+
+    rc, payload = _json(tmp_path)
+
+    assert _summary(payload) == (set(), {("missing_table", "gadgets")}), payload
+    assert rc == EXIT_INCOMPLETE
+
+
+def test_unparseable_file_keeps_type_drift_confirmed(tmp_path: Path) -> None:
+    """Confirmed and indeterminate findings together: confirmed drift wins,
+    exit 1."""
+    _broken_file_layout(tmp_path, missing_column=True, type_drift=True)
+
+    rc, payload = _json(tmp_path)
+
+    assert _summary(payload) == (
+        {("type_mismatch", "name")},
+        {("missing_column", "extra")},
+    ), payload
+    assert payload["status"] == "drift"
+    assert payload["summary"]["errors"] == 1
+    assert payload["summary"]["indeterminate"] == 1
+    assert rc == EXIT_DRIFT
+
+
+def test_type_drift_alone_with_unparseable_file_exits_drift(tmp_path: Path) -> None:
+    _broken_file_layout(tmp_path, type_drift=True)
+
+    rc, payload = _json(tmp_path)
+
+    assert _summary(payload) == ({("type_mismatch", "name")}, set()), payload
+    assert rc == EXIT_DRIFT
+
+
+def test_without_unparseable_file_missing_column_is_confirmed(tmp_path: Path) -> None:
+    """Control: with every file readable, the same missing column is
+    confirmed drift, not indeterminate."""
+    _broken_file_layout(tmp_path, missing_column=True, broken=False)
+
+    rc, payload = _json(tmp_path)
+
+    assert _summary(payload) == ({("missing_column", "extra")}, set()), payload
+    assert rc == EXIT_DRIFT
+
+
+def test_without_unparseable_file_clean_exits_zero(tmp_path: Path) -> None:
+    _broken_file_layout(tmp_path, broken=False)
+
+    rc, payload = _json(tmp_path)
+
+    assert payload["status"] == "clean"
+    assert payload["summary"]["indeterminate"] == 0
+    assert rc == 0
+
+
+def test_unresolved_loop_and_confirmed_error_together_exit_drift(tmp_path: Path) -> None:
+    """Indeterminate findings from an unreadable loop plus a confirmed
+    missing column on a table created after it: exit 1."""
+    _layout(
+        tmp_path,
+        model_columns="    duration_ms = Column(Integer)\n",
+        extra_models=(
+            "class Span(Base):\n"
+            '    __tablename__ = "spans"\n'
+            "    id = Column(Integer, primary_key=True)\n"
+            "    kind = Column(String(20))\n"
+        ),
+        later_revisions=[
+            '    op.create_table("spans", sa.Column("id", sa.Integer(), primary_key=True))\n'
+        ],
+    )
+
+    rc, payload = _json(tmp_path)
+
+    assert payload["status"] == "drift"
+    assert payload["summary"]["errors"] == 1
+    assert payload["summary"]["indeterminate"] == 1
+    assert rc == EXIT_DRIFT
+
+
+def test_config_error_exits_two_with_schema_v3_envelope(tmp_path: Path) -> None:
+    rc, payload = _json(tmp_path)  # empty directory: no alembic.ini
+
+    assert payload["status"] == "error"
+    assert payload["schema_version"] == 3
+    assert payload["summary"]["indeterminate"] == 0
+    assert rc == 2

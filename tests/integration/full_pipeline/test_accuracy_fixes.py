@@ -211,19 +211,25 @@ def test_unresolvable_loop_naming_its_table_does_not_hide_drift(tmp_path: Path) 
 
 def test_unparseable_revision_does_not_hide_findings(tmp_path: Path) -> None:
     """Release blocker B1. A revision with a syntax error is isolated and
-    reported as skipped. Findings on the tables it names are not demoted."""
+    reported as skipped. The type change on ``name`` is independent of it and
+    stays a confirmed error. The missing ``extra`` column is one the skipped
+    file could have added, so it is indeterminate, linked to the parse_error
+    note. Confirmed drift still exits 1."""
     _broken_revision_layout(tmp_path)
 
     rc, payload = _check(tmp_path)
 
     errors = _failing_errors(payload)
-    assert {(f["category"], f["column"]) for f in errors} == {
-        ("type_mismatch", "name"),
-        ("missing_column", "extra"),
-    }, payload
+    assert {(f["category"], f["column"]) for f in errors} == {("type_mismatch", "name")}, payload
     notes = [n for n in payload["notes"] if n["reason"] == "parse_error"]
     assert notes and notes[0]["tables"] is None, payload
+    open_findings = [f for f in payload["findings"] if f["kind"] == "indeterminate"]
+    assert [(f["category"], f["column"]) for f in open_findings] == [("missing_column", "extra")], (
+        payload
+    )
+    assert open_findings[0]["explaining_notes"] == [notes[0]["id"]]
     assert payload["coverage"]["revisions_skipped"] == 1
+    assert payload["status"] == "drift"
     assert rc == EXIT_DRIFT
 
 
@@ -239,13 +245,18 @@ def test_unparseable_revision_alone_exits_incomplete(tmp_path: Path) -> None:
     assert rc == EXIT_INCOMPLETE
 
 
-def test_unparseable_revision_sarif_keeps_error_level(tmp_path: Path) -> None:
+def test_unparseable_revision_sarif_keeps_confirmed_error_level(tmp_path: Path) -> None:
     _broken_revision_layout(tmp_path)
 
     rc, sarif = _check(tmp_path, fmt="sarif")
 
-    levels = sorted(r["level"] for run in sarif["runs"] for r in run["results"])
-    assert levels == ["error", "error"], sarif
+    levels = sorted(
+        (r["ruleId"], r["kind"], r["level"]) for run in sarif["runs"] for r in run["results"]
+    )
+    assert levels == [
+        ("missing_column", "open", "warning"),
+        ("type_mismatch", "fail", "error"),
+    ], sarif
     assert rc == EXIT_DRIFT
 
 

@@ -277,7 +277,7 @@ def test_check_config_error_as_json(tmp_path: Path) -> None:
     assert result.exit_code == EXIT_CONFIG_ERROR
     payload = json.loads(result.output)
     assert payload["status"] == "error"
-    assert payload["schema_version"] == 2
+    assert payload["schema_version"] == 3
     assert payload["error"]
     assert payload["findings"] == []
 

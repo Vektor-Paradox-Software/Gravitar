@@ -9,9 +9,9 @@ from conftest import FIXTURES, analyze_fixture
 from gravitar import __version__
 from gravitar.output.json import SCHEMA_VERSION, format_json, format_json_error
 from gravitar.output.text import format_text
-from gravitar.schema import DriftFinding, Evidence, SourceLocation
+from gravitar.schema import Coverage, DriftFinding, Evidence, SourceLocation
 
-SCHEMA_FILE = Path(__file__).parent / "schemas" / "gravitar-output-v2.json"
+SCHEMA_FILE = Path(__file__).parent.parent / "docs" / "schema" / "gravitar-output-v3.json"
 
 FIXTURE_NAMES = [
     "clean",
@@ -195,7 +195,7 @@ def test_json_drift_status_and_findings() -> None:
     assert envelope["findings"][0]["model_value"] == {"type": "timestamp", "nullable": True}
 
 
-# --- JSON schema validation (tests/schemas/gravitar-output-v2.json) ---
+# --- JSON schema validation (docs/schema/gravitar-output-v3.json) ---
 
 
 @pytest.fixture(scope="module")
@@ -219,6 +219,39 @@ def test_json_output_matches_schema(
     )
 
     jsonschema.validate(envelope, json_schema)
+
+
+def _indeterminate_envelope() -> dict[str, Any]:
+    finding = _finding()
+    finding["kind"] = "indeterminate"
+    finding["explaining_notes"] = ["abc123"]
+    return json.loads(format_json([finding], tables_analyzed=1, columns_analyzed=1))
+
+
+def test_indeterminate_envelope_matches_v3_schema(json_schema: dict[str, Any]) -> None:
+    envelope = _indeterminate_envelope()
+
+    assert envelope["status"] == "incomplete"
+    assert envelope["summary"]["indeterminate"] == 1
+    assert envelope["summary"]["errors"] == 0
+    jsonschema.validate(envelope, json_schema)
+
+
+def test_v2_schema_rejects_v3_output() -> None:
+    """The schema contract changed; a strict v2 consumer must notice."""
+    v2 = json.loads((SCHEMA_FILE.parent / "gravitar-output-v2.json").read_text(encoding="utf-8"))
+
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(_indeterminate_envelope(), v2)
+
+
+def test_skipped_revision_with_no_findings_is_incomplete() -> None:
+    coverage = Coverage(
+        revisions_total=2, revisions_fully_resolved=1, revisions_partial=0, revisions_skipped=1
+    )
+    envelope = json.loads(format_json([], 1, 1, coverage=coverage))
+
+    assert envelope["status"] == "incomplete"
 
 
 # --- golden text output (byte-for-byte) ---

@@ -47,6 +47,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning:
   findings with `kind: "open"`, the `github` format as `::warning`.
 - JSON `status` is `"incomplete"` instead of `"clean"` when a migration file
   was skipped.
+- A migration file that cannot be parsed could have added any column or
+  created any table, so `missing_column` and `missing_table` findings in that
+  run are now indeterminate, linked to the `parse_error` note. Type,
+  nullability and other findings stay confirmed. Confirmed errors still exit
+  `1`; otherwise the run exits `11`.
+- **JSON output `schema_version` is now 3.** It adds status `"incomplete"`,
+  finding kind `"indeterminate"` and `summary.indeterminate`. Nothing was
+  removed or renamed. JSON Schemas for versions 2 and 3 are in `docs/schema/`,
+  and `docs/schema-migration.md` explains how to update a consumer.
 
 ### Documentation
 - README, GitHub Actions guide, and package metadata now describe Gravitar as

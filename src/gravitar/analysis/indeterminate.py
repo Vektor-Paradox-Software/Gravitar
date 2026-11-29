@@ -13,6 +13,11 @@ drift nor a confirmed false alarm. It is marked ``kind="indeterminate"``:
 - only ``missing_column`` findings on a table the unresolved addition could
   have targeted are affected. Every other finding on that table (type,
   nullability, orphaned columns) and every finding elsewhere keeps its kind.
+
+A migration file that could not be parsed is skipped, so it could have
+added any column or created any table. Every ``missing_column`` and
+``missing_table`` finding is then indeterminate; type, nullability,
+orphaned and chain findings are not.
 """
 
 from __future__ import annotations
@@ -43,13 +48,21 @@ def mark_indeterminate(
 
 
 def _explaining_additions(finding: DriftFinding, additions: list[UnresolvedAddition]) -> list[str]:
-    if finding["kind"] != "fail" or finding["category"] != "missing_column":
+    if finding["kind"] != "fail":
         return []
     table, column = finding["table"], finding["column"]
-    if table is None or column is None:
+    if table is None:
         return []
     note_ids: list[str] = []
     for addition in additions:
-        if table in addition.tables and (table, column) not in addition.excluded:
-            note_ids.extend(addition.note_ids)
+        if finding["category"] == "missing_table":
+            # Only a file Gravitar could not read at all can create tables
+            # it does not know about.
+            if addition.any_table:
+                note_ids.extend(addition.note_ids)
+        elif finding["category"] == "missing_column" and column is not None:
+            if (table, column) in addition.excluded:
+                continue
+            if addition.any_table or table in addition.tables:
+                note_ids.extend(addition.note_ids)
     return note_ids

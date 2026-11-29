@@ -634,14 +634,19 @@ class UnresolvedAddition:
     holds ``(table, column)`` pairs a later revision drops explicitly; the
     addition cannot explain those. ``note_ids`` are the notes that describe
     what could not be resolved.
+
+    ``any_table`` is set for a migration file that could not be parsed at
+    all. Its place in the revision chain and its operations are unknown, so
+    it could have created any table or added any column.
     """
 
     revision: str | None
     source_file: str
-    line: int
+    line: int | None
     tables: set[str]
     excluded: set[tuple[str, str]]
     note_ids: list[str]
+    any_table: bool = False
 
 
 @dataclass
@@ -733,6 +738,23 @@ def build_migration_result(
             }
         )
     additions = [a for a in additions if a.note_ids and a.tables]
+    # A file that could not be parsed is skipped: nothing it does is known.
+    for rev in revisions:
+        if rev.revision is not None:
+            continue
+        for note in rev.notes:
+            if note["reason"] == "parse_error":
+                additions.append(
+                    UnresolvedAddition(
+                        revision=None,
+                        source_file=rev.source_file,
+                        line=note["source"]["line"],
+                        tables=set(),
+                        excluded=set(),
+                        note_ids=[note["id"]],
+                        any_table=True,
+                    )
+                )
 
     taint, global_notes = _build_taint(notes)
     coverage = _compute_coverage(revisions, by_id, notes)

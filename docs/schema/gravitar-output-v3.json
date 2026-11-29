@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "Gravitar output v2 (SPEC-16 Amendment v1.1: notes, coverage, demote-when-explained)",
+  "title": "Gravitar JSON output, schema_version 3",
   "type": "object",
   "required": [
     "gravitar_version",
@@ -14,7 +14,7 @@
   "additionalProperties": false,
   "properties": {
     "gravitar_version": { "type": "string" },
-    "schema_version": { "const": 2 },
+    "schema_version": { "const": 3 },
     "status": { "enum": ["drift", "clean", "incomplete", "error"] },
     "error": { "type": "string" },
     "summary": {

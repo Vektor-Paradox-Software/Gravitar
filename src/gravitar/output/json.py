@@ -1,12 +1,15 @@
 """JSON output formatter.
 
-schema_version 2 adds `coverage`, `notes`, and per-finding
-`kind`/`demoted_from`/`explaining_notes` (see docs/configuration.md).
-0.2.0 adds kind "indeterminate", `summary.indeterminate`, and status
-"incomplete" (unresolved analysis, no confirmed drift).
+``schema_version`` is the compatibility contract for consumers of this
+output. Any breaking change to the envelope bumps it. The schemas are in
+``docs/schema/``.
 
-`schema_version` is the compatibility contract for consumers of this output — any
-breaking change to the envelope shape bumps it; v2 is the first bump since 0.1.0.
+- 2 (Gravitar 0.1.x): ``coverage``, ``notes``, and per-finding
+  ``kind``/``demoted_from``/``explaining_notes``.
+- 3 (Gravitar 0.2.0): adds finding kind ``"indeterminate"``,
+  ``summary.indeterminate``, and status ``"incomplete"`` (analysis was
+  incomplete and nothing was confirmed). A skipped migration file now makes
+  the status ``"incomplete"`` instead of ``"clean"``.
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ from gravitar import __version__
 from gravitar.feedback.ids import finding_id
 from gravitar.schema import Coverage, DriftFinding, Unresolved
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def format_json(

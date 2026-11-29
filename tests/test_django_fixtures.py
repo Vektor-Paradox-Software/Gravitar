@@ -120,4 +120,4 @@ def test_django_findings_have_the_same_shape_as_alembic_findings(fixture_name: s
     assert finding["evidence"]
     assert finding["source"]["file"]
     assert "finding_id" in finding
-    assert payload["schema_version"] == 2
+    assert payload["schema_version"] == 3

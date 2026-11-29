@@ -103,8 +103,15 @@ def test_strict_coverage_still_lets_drift_exit_as_drift(tmp_path: Path) -> None:
     )
     (tmp_path / "alembic.ini").write_text("[alembic]\nscript_location = .\n")
     (tmp_path / "versions").mkdir()
-    # No migration for widgets → missing_table error. Plus a broken file
-    # that produces a parse_error note.
+    # widgets.id is a String in the migration and an Integer in the model:
+    # a confirmed type mismatch the broken file cannot explain. Plus a broken
+    # file that produces a parse_error note.
+    (tmp_path / "versions" / "0000_widgets.py").write_text(
+        "from alembic import op\nimport sqlalchemy as sa\n"
+        'revision = "0000"\ndown_revision = None\n'
+        "def upgrade():\n"
+        '    op.create_table("widgets", sa.Column("id", sa.String(10), primary_key=True))\n'
+    )
     (tmp_path / "versions" / "0001_broken.py").write_text("def upgrade(:\n    pass\n")
 
     result = CliRunner().invoke(main, ["check", str(tmp_path), "--no-color", "--strict-coverage"])

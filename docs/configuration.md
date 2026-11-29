@@ -191,15 +191,16 @@ versioned envelope:
 
 ```json
 {
-  "gravitar_version": "0.1.0",
-  "schema_version": 2,
+  "gravitar_version": "0.2.0",
+  "schema_version": 3,
   "status": "drift",
   "summary": {
     "tables_analyzed": 12,
     "columns_analyzed": 78,
     "errors": 1,
     "warnings": 0,
-    "reviews": 0
+    "reviews": 0,
+    "indeterminate": 0
   },
   "coverage": {
     "revisions_total": 7,
@@ -242,7 +243,9 @@ versioned envelope:
 ```
 
 `schema_version` is the compatibility contract for anything parsing this
-output — it only changes on a breaking change to the shape above. `status` is
+output. It only changes on a breaking change to the shape above. The JSON
+Schema for each version is in [docs/schema/](schema/); version 3 is current,
+and [docs/schema-migration.md](schema-migration.md) covers moving from 2. `status` is
 one of `"clean"` (no findings and nothing skipped), `"drift"` (at least one
 finding that is not indeterminate), `"incomplete"` (no other findings, but at
 least one indeterminate finding or a skipped migration file), or `"error"`
@@ -258,9 +261,11 @@ codes table.
 
 Each finding carries:
 
-- `category` / `severity` / `kind` — the tier contract (SPEC-16 R3). `kind` is
-  `"fail"` (counts toward CI failure) or `"review"` (demoted; shown but
-  non-blocking). `demoted_from` is `"error"` / `"warning"` when `kind` was
+- `category` / `severity` / `kind`: the tier contract. `kind` is
+  `"fail"` (counts toward CI failure), `"review"` (demoted; shown but
+  non-blocking), or `"indeterminate"` (Gravitar could not read a migration
+  that may explain the finding, so it is neither confirmed nor ruled out;
+  makes the run exit 11 when nothing is confirmed). `demoted_from` is `"error"` / `"warning"` when `kind` was
   demoted from a higher tier by a scoped `Unresolved` note, else `null`.
 - `confidence` — 0.0 to 1.0.
 - `source` — `{file, line, revision_id}`. For model-side findings `line` is
@@ -270,7 +275,8 @@ Each finding carries:
   weight, detail}` object.
 - `live_verified` — `true` only when `--live-db-url` was passed and the
   finding was corroborated against the real schema.
-- `explaining_notes` — note ids that justify a demotion.
+- `explaining_notes`: note ids that justify a demotion or an indeterminate
+  finding.
 - `finding_id` — a stable hash across repeated runs; feed it to
   `gravitar feedback confirm`/`dismiss`.
 
@@ -287,10 +293,10 @@ failure apart:
 
 ```json
 {
-  "gravitar_version": "0.1.0",
-  "schema_version": 2,
+  "gravitar_version": "0.2.0",
+  "schema_version": 3,
   "status": "error",
-  "summary": { "tables_analyzed": 0, "columns_analyzed": 0, "errors": 0, "warnings": 0, "reviews": 0 },
+  "summary": { "tables_analyzed": 0, "columns_analyzed": 0, "errors": 0, "warnings": 0, "reviews": 0, "indeterminate": 0 },
   "coverage": { "revisions_total": 0, "revisions_fully_resolved": 0, "revisions_partial": 0, "revisions_skipped": 0 },
   "findings": [],
   "notes": [],

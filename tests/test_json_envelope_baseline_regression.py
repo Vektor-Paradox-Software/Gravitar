@@ -68,7 +68,7 @@ def test_envelope_without_baseline_omits_baseline_marker_and_finding_flag() -> N
 
     envelope = _invoke_check(fixture)
 
-    assert envelope["schema_version"] == 2
+    assert envelope["schema_version"] == 3
     assert envelope["status"] == "drift"
     assert "baseline_active" not in envelope, (
         "envelope must not include 'baseline_active' when no baseline is "
