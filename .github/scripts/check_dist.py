@@ -54,16 +54,41 @@ SECRET_RE = re.compile(
 )
 
 
+def _sdist_root(path: Path) -> str:
+    """The one directory every sdist member must sit under:
+    ``<name>-<version>`` from the archive's own file name."""
+    return path.name.removesuffix(".tar.gz")
+
+
 def check_sdist(path: Path) -> list[str]:
     problems: list[str] = []
     if path.stat().st_size > MAX_SDIST_BYTES:
         problems.append(f"{path.name}: {path.stat().st_size} bytes exceeds {MAX_SDIST_BYTES}")
+    root = _sdist_root(path)
     with tarfile.open(path) as tar:
         for member in tar.getmembers():
-            parts = member.name.split("/", 2)
-            if len(parts) < 2 or not parts[1]:
+            name = member.name
+            parts = name.split("/")
+            if name.startswith("/") or ".." in parts:
+                problems.append(f"{path.name}: unsafe path {name}")
                 continue
-            rel = member.name.split("/", 1)[1]
+            if not (member.isfile() or member.isdir()):
+                problems.append(f"{path.name}: link or special file {name}")
+                continue
+            if parts[0] != root:
+                # A file or directory beside the project directory instead
+                # of inside it. Never skipped: it would be extracted too.
+                problems.append(f"{path.name}: unexpected root-level entry {name}")
+                if DENIED_PATH_RE.search(name):
+                    problems.append(f"{path.name}: denied path {name}")
+                continue
+            rel = "/".join(p for p in parts[1:] if p)
+            if not rel:
+                if not member.isdir():
+                    problems.append(
+                        f"{path.name}: {name} is a file, expected the project directory"
+                    )
+                continue  # the project directory itself
             if parts[1] not in SDIST_ALLOWED_TOP:
                 problems.append(f"{path.name}: unexpected top-level entry {rel}")
             if DENIED_PATH_RE.search(rel):
