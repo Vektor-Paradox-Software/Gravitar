@@ -156,6 +156,7 @@ def format_text(
     quiet: bool = False,
     no_color: bool = False,
     baselined_ids: frozenset[str] | set[str] | None = None,
+    unreadable_additions: int = 0,
 ) -> str:
     """Render findings as human-readable text (transparency contract).
 
@@ -188,6 +189,13 @@ def format_text(
             message = (
                 f"gravitar: analysis incomplete — {skipped} migration file(s) could not be "
                 "read; no findings in the rest"
+            )
+            color = _YELLOW
+        elif unreadable_additions:
+            message = (
+                f"gravitar: analysis incomplete — {unreadable_additions} migration "
+                "operation(s) add columns Gravitar could not read; no findings, but "
+                "those columns could not be checked"
             )
             color = _YELLOW
         else:

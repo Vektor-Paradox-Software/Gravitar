@@ -485,13 +485,191 @@ def test_text_output_for_unparseable_file_alone_says_incomplete(tmp_path: Path) 
     assert rc == EXIT_INCOMPLETE
 
 
-def test_text_output_with_notes_but_no_findings_is_not_drift(tmp_path: Path) -> None:
-    """An unreadable loop that explains nothing leaves no findings: the
-    header must not claim drift."""
+# --- An unreadable column loop with no findings is incomplete, never clean ---
+
+_DYNAMIC_SQL_REVISION = (
+    "from alembic import op\n"
+    "import sqlalchemy as sa\n"
+    "from app.sql import BACKFILL\n"
+    'revision = "0002"\n'
+    'down_revision = "0001"\n'
+    "def upgrade() -> None:\n"
+    "    op.execute(BACKFILL)\n"
+)
+
+_READABLE_LOOP_REVISION = (
+    "from alembic import op\n"
+    "import sqlalchemy as sa\n"
+    'revision = "0002"\n'
+    'down_revision = "0001"\n'
+    "def upgrade() -> None:\n"
+    '    for name in ("duration_ms", "retries"):\n'
+    '        op.add_column("traces", sa.Column(name, sa.Integer()))\n'
+)
+
+
+def _check_args(root: Path, *args: str) -> tuple[int, str]:
+    result = subprocess.run(
+        [sys.executable, "-m", "gravitar", "check", str(root), *args],
+        capture_output=True,
+        text=True,
+    )
+    return result.returncode, result.stdout
+
+
+def test_unreadable_loop_with_no_findings_exits_incomplete(tmp_path: Path) -> None:
+    """Every model column is accounted for, but the loop could have added
+    columns the models do not declare. That is not a clean result."""
+    _layout(tmp_path, model_columns="")
+
+    rc, payload = _json(tmp_path)
+
+    assert payload["findings"] == [], payload  # nothing is manufactured
+    assert payload["status"] == "incomplete"
+    assert payload["summary"]["errors"] == 0
+    assert payload["summary"]["indeterminate"] == 0
+    assert any(n["reason"] == "loop_not_literal" for n in payload["notes"]), payload
+    assert rc == EXIT_INCOMPLETE
+
+
+def test_text_output_for_unreadable_loop_alone_says_incomplete(tmp_path: Path) -> None:
     _layout(tmp_path, model_columns="")
 
     rc, text = _check(tmp_path, fmt="text")
 
+    first_line = text.splitlines()[0]
+    assert first_line.startswith("gravitar: analysis incomplete"), text
+    assert "could not read" in first_line
+    assert "no drift detected" not in text
+    assert "drift detected" not in text
+    assert "loop_not_literal" in text  # the note is still shown
+    assert rc == EXIT_INCOMPLETE
+
+
+def test_unreadable_loop_with_confirmed_type_drift_exits_drift(tmp_path: Path) -> None:
+    """Confirmed drift takes priority over incomplete analysis."""
+    _layout(
+        tmp_path,
+        model_columns="",
+        base_columns='    sa.Column("id", sa.String(10), primary_key=True),\n',
+    )
+
+    rc, payload = _json(tmp_path)
+
+    assert _by_kind(payload, "fail") == {("type_mismatch", "traces", "id")}, payload
+    assert payload["status"] == "drift"
+    assert rc == EXIT_DRIFT
+
+
+def test_readable_loop_with_no_drift_exits_clean(tmp_path: Path) -> None:
+    _layout(
+        tmp_path,
+        model_columns="    duration_ms = Column(Integer)\n    retries = Column(Integer)\n",
+    )
+    (tmp_path / "alembic" / "versions" / "0002.py").write_text(_READABLE_LOOP_REVISION)
+
+    rc, payload = _json(tmp_path)
+
+    assert payload["findings"] == [], payload
+    assert payload["notes"] == [], payload
+    assert payload["status"] == "clean"
+    assert rc == 0
+
+
+def test_readable_loop_with_missing_column_is_confirmed(tmp_path: Path) -> None:
+    """Control: once the loop is readable, a model column it does not add is
+    confirmed drift, not indeterminate."""
+    _layout(
+        tmp_path,
+        model_columns=(
+            "    duration_ms = Column(Integer)\n"
+            "    retries = Column(Integer)\n"
+            "    status = Column(String(20))\n"
+        ),
+    )
+    (tmp_path / "alembic" / "versions" / "0002.py").write_text(_READABLE_LOOP_REVISION)
+
+    rc, payload = _json(tmp_path)
+
+    assert _by_kind(payload, "fail") == {("missing_column", "traces", "status")}, payload
+    assert _by_kind(payload, "indeterminate") == set()
+    assert rc == EXIT_DRIFT
+
+
+def test_note_that_adds_no_columns_and_no_findings_is_clean(tmp_path: Path) -> None:
+    """A note that cannot add columns (dynamic SQL) does not make the run
+    incomplete by default. The header must not claim drift either."""
+    _layout(tmp_path, model_columns="")
+    (tmp_path / "alembic" / "versions" / "0002.py").write_text(_DYNAMIC_SQL_REVISION)
+
+    rc, text = _check(tmp_path, fmt="text")
+
     assert text.splitlines()[0].startswith("gravitar: no drift detected"), text
-    assert "loop_not_literal" in text
+    assert "dynamic_sql" in text
+    assert rc == 0
+
+
+def test_strict_coverage_still_fails_on_a_note_that_adds_no_columns(tmp_path: Path) -> None:
+    _layout(tmp_path, model_columns="")
+    (tmp_path / "alembic" / "versions" / "0002.py").write_text(_DYNAMIC_SQL_REVISION)
+
+    rc, _ = _check_args(tmp_path, "--strict-coverage")
+
+    assert rc == EXIT_INCOMPLETE
+
+
+def test_strict_coverage_with_unreadable_loop_alone_exits_incomplete(tmp_path: Path) -> None:
+    _layout(tmp_path, model_columns="")
+
+    rc, _ = _check_args(tmp_path, "--strict-coverage")
+
+    assert rc == EXIT_INCOMPLETE
+
+
+def test_strict_coverage_does_not_mask_confirmed_drift(tmp_path: Path) -> None:
+    _layout(
+        tmp_path,
+        model_columns="",
+        base_columns='    sa.Column("id", sa.String(10), primary_key=True),\n',
+    )
+
+    rc, _ = _check_args(tmp_path, "--strict-coverage")
+
+    assert rc == EXIT_DRIFT
+
+
+def test_strict_coverage_with_readable_loop_exits_clean(tmp_path: Path) -> None:
+    _layout(
+        tmp_path,
+        model_columns="    duration_ms = Column(Integer)\n    retries = Column(Integer)\n",
+    )
+    (tmp_path / "alembic" / "versions" / "0002.py").write_text(_READABLE_LOOP_REVISION)
+
+    rc, _ = _check_args(tmp_path, "--strict-coverage")
+
+    assert rc == 0
+
+
+def test_unreadable_loop_on_a_table_dropped_later_does_not_block_clean(tmp_path: Path) -> None:
+    """The loop's only target table is dropped later, so nothing it added
+    can still exist. The note stays visible; the run is clean."""
+    _layout(tmp_path, model_columns="")
+    (tmp_path / "alembic" / "versions" / "0002.py").write_text(
+        "from alembic import op\n"
+        "import sqlalchemy as sa\n"
+        "from app.schema_defs import scratch_columns\n"
+        'revision = "0002"\n'
+        'down_revision = "0001"\n'
+        "def upgrade() -> None:\n"
+        '    op.create_table("scratch", sa.Column("id", sa.Integer(), primary_key=True))\n'
+        "    for column in scratch_columns():\n"
+        '        op.add_column("scratch", column)\n'
+        '    op.drop_table("scratch")\n'
+    )
+
+    rc, payload = _json(tmp_path)
+
+    assert any(n["reason"] == "loop_not_literal" for n in payload["notes"]), payload
+    assert payload["findings"] == [], payload
+    assert payload["status"] == "clean", payload
     assert rc == 0

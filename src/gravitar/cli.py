@@ -98,10 +98,15 @@ def init_cmd() -> None:
 
 def _analyze_tree(
     tree: TreeConfig, repo_path: Path
-) -> tuple[list[DriftFinding], list[Unresolved], Coverage, int, int]:
+) -> tuple[list[DriftFinding], list[Unresolved], Coverage, int, int, int]:
     """Run the full parse → compare → demote → recalibrate
     pipeline against ONE tree, returning (findings, notes, coverage,
-    tables_analyzed, columns_analyzed). The caller aggregates across trees.
+    tables_analyzed, columns_analyzed, unreadable_additions). The caller
+    aggregates across trees. ``unreadable_additions`` counts the migration
+    operations that add columns Gravitar could not read (for example a loop
+    over imported values) to a table that still exists at the end. Such an
+    operation could add a column the models do not declare, so the run
+    cannot claim a clean result while any remain.
 
     Raises ConfigError (bad models path, missing versions dir) and
     AnalysisError-shaped exceptions (zero revisions) up to the CLI, which
@@ -144,12 +149,17 @@ def _analyze_tree(
     findings = apply_reliability(findings, feedback_store.db_path_for(repo_path))
     tables_analyzed = len(model_schema)
     columns_analyzed = sum(len(table["columns"]) for table in model_schema.values())
+    # Unparseable files (``any_table``) are already counted as skipped revisions.
+    unreadable_additions = sum(
+        1 for addition in migration_result.unresolved_additions if not addition.any_table
+    )
     return (
         findings,
         migration_result.notes,
         migration_result.coverage,
         tables_analyzed,
         columns_analyzed,
+        unreadable_additions,
     )
 
 
@@ -290,6 +300,7 @@ def check_cmd(
     all_coverages: list[Coverage] = []
     total_tables = 0
     total_columns = 0
+    total_unreadable_additions = 0
     resolved = None
 
     try:
@@ -318,7 +329,9 @@ def check_cmd(
         with custom_types_scope(resolved.custom_types):
             for tree in resolved.all_trees():
                 try:
-                    findings, notes, coverage, tables, columns = _analyze_tree(tree, repo_path)
+                    findings, notes, coverage, tables, columns, unreadable = _analyze_tree(
+                        tree, repo_path
+                    )
                 except ConfigError as e:
                     _emit_error(str(e), want_json)
                     sys.exit(EXIT_ANALYSIS_ERROR)
@@ -333,6 +346,7 @@ def check_cmd(
                 all_coverages.append(coverage)
                 total_tables += tables
                 total_columns += columns
+                total_unreadable_additions += unreadable
     finally:
         if str(repo_path) in sys.path:
             sys.path.remove(str(repo_path))
@@ -390,6 +404,7 @@ def check_cmd(
             notes=all_notes,
             coverage=merged_coverage,
             baselined_ids=baselined_ids,
+            unreadable_additions=total_unreadable_additions,
         )
     elif want_github:
         output = format_github(
@@ -410,6 +425,7 @@ def check_cmd(
             quiet=effective_quiet,
             no_color=color_disabled,
             baselined_ids=baselined_ids,
+            unreadable_additions=total_unreadable_additions,
         )
     click.echo(output, nl=False)
 
@@ -432,12 +448,13 @@ def check_cmd(
     # anything the user can act on.
     if errors:
         sys.exit(EXIT_DRIFT)
-    # A migration file that could not be parsed was skipped, or a finding is
-    # indeterminate (unresolved analysis could explain it). Either way the
-    # result is neither confirmed drift nor a clean pass: exit "incomplete"
-    # whether or not --strict-coverage is set.
+    # A migration file that could not be parsed was skipped, a finding is
+    # indeterminate (unresolved analysis could explain it), or a migration
+    # adds columns Gravitar could not read (they could be columns the models
+    # do not declare). In each case the result is neither confirmed drift nor
+    # a clean pass: exit "incomplete" whether or not --strict-coverage is set.
     indeterminate = sum(1 for f in all_findings if f["kind"] == "indeterminate" and _is_new(f))
-    if merged_coverage["revisions_skipped"] or indeterminate:
+    if merged_coverage["revisions_skipped"] or indeterminate or total_unreadable_additions:
         sys.exit(EXIT_INCOMPLETE)
     if warnings and warnings_as_nonzero:
         sys.exit(EXIT_WARNINGS_ONLY)

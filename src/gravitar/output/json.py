@@ -32,6 +32,7 @@ def format_json(
     notes: list[Unresolved] | None = None,
     coverage: Coverage | None = None,
     baselined_ids: frozenset[str] | set[str] | None = None,
+    unreadable_additions: int = 0,
 ) -> str:
     """Render findings as the versioned JSON envelope.
 
@@ -71,8 +72,9 @@ def format_json(
     )
     if errors or warnings or reviews:
         status = "drift"
-    elif indeterminate or coverage["revisions_skipped"]:
-        # Unresolved analysis means the run cannot claim "clean".
+    elif indeterminate or coverage["revisions_skipped"] or unreadable_additions:
+        # Unresolved analysis means the run cannot claim "clean". An
+        # unreadable column addition could add a column the models lack.
         status = "incomplete"
     elif findings:
         status = "drift"  # only baselined findings remain

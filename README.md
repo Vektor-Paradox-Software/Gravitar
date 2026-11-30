@@ -46,7 +46,9 @@ demoted because a scoped `Unresolved` note explains why Gravitar can't be
 fully confident; shown and tracked but doesn't fail CI). A finding is
 **indeterminate** when a migration adds columns Gravitar cannot read, so it can
 neither confirm the finding nor rule it out. Indeterminate findings are shown
-with the note that explains them and make the run exit `11`, never `0`.
+with the note that explains them and make the run exit `11`, never `0`. A
+migration that adds columns Gravitar cannot read also makes the run exit `11`
+when nothing else is found, because those columns could not be checked.
 
 ## What it deliberately doesn't do
 
@@ -280,12 +282,16 @@ CI systems depend on these, so they're a stable contract:
 | `2`  | Configuration error (missing `alembic.ini`, unparseable `.gravitar.yml`, no default models package found) |
 | `3`  | Analysis error (a configured models package fails to import or raises on import). Distinct from drift: Gravitar couldn't complete the check |
 | `10` | Warnings only, with `--warnings-as-nonzero` set (default exit is `0` if only warnings are present) |
-| `11` | Incomplete, when no error-tier drift was found. A migration file could not be parsed and was skipped, or a finding is indeterminate (always), or, with `--strict-coverage` set, any revision was not fully resolved |
+| `11` | Incomplete, when no error-tier drift was found. A migration file could not be parsed and was skipped, a finding is indeterminate, or a migration adds columns Gravitar could not read (each always), or, with `--strict-coverage` set, any revision was not fully resolved |
 
 A migration file that cannot be parsed does not stop the run: the other files are
 still analyzed, the file is listed as skipped in the coverage line, and the run
 exits `1` if it found drift, otherwise `11`. It never exits `0`. The same holds
-for indeterminate findings.
+for indeterminate findings, and for a migration that adds columns Gravitar
+cannot read (for example a loop over values imported from another module):
+those columns could exist in the database without being in your models, so the
+run is incomplete even when every model column is accounted for. A loop over
+literal values is read normally and does not have this effect.
 
 ## Documentation
 

@@ -248,7 +248,8 @@ Schema for each version is in [docs/schema/](schema/); version 3 is current,
 and [docs/schema-migration.md](schema-migration.md) covers moving from 2. `status` is
 one of `"clean"` (no findings and nothing skipped), `"drift"` (at least one
 finding that is not indeterminate), `"incomplete"` (no other findings, but at
-least one indeterminate finding or a skipped migration file), or `"error"`
+least one indeterminate finding, a skipped migration file, or a migration that
+adds columns Gravitar could not read), or `"error"`
 (Gravitar couldn't complete the analysis). `summary.indeterminate` counts
 findings with `kind: "indeterminate"`.
 

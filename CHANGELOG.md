@@ -56,6 +56,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning:
   run are now indeterminate, linked to the `parse_error` note. Type,
   nullability and other findings stay confirmed. Confirmed errors still exit
   `1`; otherwise the run exits `11`.
+- A migration that adds columns Gravitar cannot read (for example a loop over
+  values imported from another module) now makes the run exit `11` with JSON
+  status `"incomplete"` even when there are no findings, because it could
+  have added columns the models do not declare. It used to exit `0`. Confirmed
+  errors still exit `1`. Loops over literal values are read and are not
+  affected.
 - **JSON output `schema_version` is now 3.** It adds status `"incomplete"`,
   finding kind `"indeterminate"` and `summary.indeterminate`. Nothing was
   removed or renamed. JSON Schemas for versions 2 and 3 are in `docs/schema/`,

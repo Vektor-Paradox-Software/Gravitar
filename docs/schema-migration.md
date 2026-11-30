@@ -24,7 +24,9 @@ Nothing was removed or renamed. Every version 2 field keeps its meaning.
   confidence and evidence, and `explaining_notes` lists the notes that say
   what could not be read.
 - **`status: "incomplete"`**: there are no confirmed findings, but there is at
-  least one indeterminate finding or a migration file was skipped. Before 0.2.0
+  least one indeterminate finding, a migration file was skipped, or a migration
+  adds columns Gravitar could not read. In the last case `findings` can be
+  empty; the `notes` say which migration and line. Before 0.2.0
   a skipped file could produce `"clean"`. That no longer happens.
 - **`summary.indeterminate`**: the number of indeterminate findings, not
   counting baselined ones.
@@ -41,7 +43,7 @@ present, even if indeterminate findings are present too.
 | `2` | Configuration or invocation error |
 | `3` | A models package failed to import |
 | `10` | Warnings only, with `--warnings-as-nonzero` |
-| `11` | Incomplete: indeterminate findings or a skipped migration file, and no confirmed errors. Also `--strict-coverage` with any partially resolved revision |
+| `11` | Incomplete: indeterminate findings, a skipped migration file, or a migration that adds columns Gravitar could not read, and no confirmed errors. Also `--strict-coverage` with any partially resolved revision |
 
 ## Updating a consumer
 
