@@ -1,7 +1,7 @@
-"""SPEC-12 Amendment v1.1 G9 + G10: corpus-quirk fixtures and raw-SQL id
+"""corpus-quirk fixtures and raw-SQL id
 uniqueness.
 
-The original SPEC-12 fixtures were all root-level, single-tree, with an
+The original fixtures were all root-level, single-tree, with an
 ``alembic.ini`` at repo root and ``versions/`` beside it. None mirrored
 the shapes the real-world benchmark corpus actually ships with — the
 exact shapes R10 added support for (``%(here)s`` in script_location,
@@ -87,7 +87,7 @@ def test_nested_versions_subdirectory(tmp_path: Path) -> None:
 
 
 def test_ini_outside_project_root(tmp_path: Path) -> None:
-    """R10 (full): the project at ``repo/`` references
+    """the project at ``repo/`` references
     ``../backend/alembic.ini``; script_location is relative to the ini
     dir, so the versions dir lives alongside the ini, not the repo."""
     repo = tmp_path / "repo"
@@ -110,7 +110,7 @@ def test_ini_outside_project_root(tmp_path: Path) -> None:
 
 
 def test_multi_tree_core_plus_plugin(tmp_path: Path) -> None:
-    """R10 (full): the CTFd-style layout — core at repo root, plugin
+    """the CTFd-style layout — core at repo root, plugin
     at ``plugins/<name>/``, both with their own models + migrations.
     One run must analyze both trees and aggregate findings/notes."""
     _models(tmp_path, pkg="models", table="widgets")
@@ -141,7 +141,7 @@ def test_multi_tree_core_plus_plugin(tmp_path: Path) -> None:
 
 
 def test_annotated_revision_identifier(tmp_path: Path) -> None:
-    """R9: Alembic 1.11+'s default template writes
+    """Alembic 1.11+'s default template writes
     ``revision: str = "..."`` (an AnnAssign) rather than a plain
     Assign. Both forms must parse identically."""
     _models(tmp_path)
@@ -166,7 +166,7 @@ def test_annotated_revision_identifier(tmp_path: Path) -> None:
 
 
 def test_file_with_syntax_error_isolated(tmp_path: Path) -> None:
-    """R11: a SyntaxError in one file must become a ``parse_error``
+    """a SyntaxError in one file must become a ``parse_error``
     note on a placeholder Revision — the rest of the run proceeds.
     Pre-R11, one bad file would abort the whole analysis."""
     _models(tmp_path)
@@ -221,7 +221,7 @@ def test_booby_trapped_migration_is_never_imported(tmp_path: Path) -> None:
 
 
 def test_multiple_raw_sql_findings_have_distinct_finding_ids(tmp_path: Path) -> None:
-    """SPEC-12 Amendment G10: when one revision emits several raw-SQL
+    """when one revision emits several raw-SQL
     findings, each must get a distinct ``finding_id``. The G4 fix made
     pattern_id include a resolution class; this test guards the
     orthogonal property that per-row IDs don't collapse — Scenario C's

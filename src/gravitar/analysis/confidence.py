@@ -40,7 +40,7 @@ SIGNATURE_MATCH_BONUS = 0.2
 
 
 def base_confidence(signal: str) -> float:
-    """Fixed lookup table entry for a resolution signal (Section 4)."""
+    """Fixed lookup table entry for a resolution signal."""
     return _BASE_CONFIDENCE[signal]
 
 
@@ -50,7 +50,7 @@ def unresolved_penalty(_node: object) -> float:
 
 
 def corroboration_bonus(_signature: str) -> float:
-    """Fixed addition per raw-SQL pattern the Section 5 classifier matched."""
+    """Fixed addition per raw-SQL pattern the raw-SQL classifier matched."""
     return SIGNATURE_MATCH_BONUS
 
 
@@ -61,7 +61,7 @@ def score_finding(
     unresolved_nodes: Sequence[object] = (),
     matched_signatures: Sequence[str] = (),
 ) -> tuple[float, list[Evidence]]:
-    """Compute a finding's confidence score and its evidence trail (Section 4).
+    """Compute a finding's confidence score and its evidence trail.
 
     `evidence[0]` always records the base signal; one entry follows per
     unresolved node (negative weight) and per matched signature (positive

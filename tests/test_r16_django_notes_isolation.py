@@ -1,10 +1,10 @@
-"""SPEC-12 Amendment v1.1 R16: Django parser notes + isolation.
+"""Django parser notes + isolation.
 
 Pre-R16, Gravitar's Django parser returned None for every operation except
 CreateModel/DeleteModel/AddField/RemoveField/AlterField, and
 ``parse_migration_file`` filtered the Nones out. The S1-style silent-drop
 failure mode from the Alembic side had an exact mirror on the Django side
-that my SPEC-16 run didn't fix: ``RunSQL``, ``RunPython``, ``RenameField``,
+that an earlier change didn't fix: ``RunSQL``, ``RunPython``, ``RenameField``,
 ``RenameModel``, ``AlterModelTable``, ``SeparateDatabaseAndState``, and
 every constraint op vanished. A ``RenameField`` on the migration side with
 a renamed field on the model side read as a false ``missing+orphan`` pair.

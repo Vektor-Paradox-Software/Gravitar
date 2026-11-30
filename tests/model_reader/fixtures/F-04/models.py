@@ -1,4 +1,4 @@
-"""SPEC-17 F-04: explicit nullable overrides annotation, both ways.
+"""F-04: explicit nullable overrides annotation, both ways.
 
 - ``Mapped[str]`` + ``nullable=True`` → nullable (explicit wins over
   annotation).

@@ -1,7 +1,7 @@
-"""SPEC-17 F-08: FK-only mapped_column(ForeignKey(...)) — type inherited.
+"""F-08: FK-only mapped_column(ForeignKey(...)) — type inherited.
 
 A column declared only via ForeignKey (no explicit type arg) inherits
-the referenced column's type at mapper configuration time. Section 4:
+the referenced column's type at mapper configuration time:
 ``mapped_column(ForeignKey("parent.id"))`` with no type → integer
 (inherited from the target column).
 """

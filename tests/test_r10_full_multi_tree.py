@@ -1,4 +1,4 @@
-"""SPEC-16 Amendment R10 (full): ProjectUnit multi-tree + no-ini mode.
+"""ProjectUnit multi-tree + no-ini mode.
 
 The R10 (subset) tests cover %(here)s, recursive versions, and the
 zero-revisions-is-tool-error gate. This file covers the remaining R10

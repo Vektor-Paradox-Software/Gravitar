@@ -1,17 +1,17 @@
-"""SPEC-17 §10.1 differential harness.
+"""differential harness.
 
 For every fixture the harness compares a Gravitar-produced schema
 ("the reader under test") against a sandboxed truth schema generated
 by importing the fixture's models with real SQLAlchemy in a subprocess.
 
-Pass rule (SPEC §10.1):
+Pass rule:
 - For every column, either the reader result equals truth,
 - OR the reader result carries a note scoped to that column/table.
 - A mismatch with no note is a P0 defect ("silent wrong answer") —
   the exact failure mode the project exists to avoid.
 
 The subprocess is the sandbox: anything the fixture modules do at
-import time (and §10 fixtures F-18, F-23 deliberately misbehave)
+import time (and fixtures F-18, F-23 deliberately misbehave)
 affects only the child, never the test host. The parent reads JSON
 over stdout — a clean protocol, no pickled objects crossing the
 boundary.
@@ -141,7 +141,7 @@ class DifferentialOutcome:
 
 
 def _notes_cover(notes: list[Unresolved], table: str | None, column: str | None) -> bool:
-    """SPEC §10.1: a mismatch is explained if there is a note scoped to
+    """a mismatch is explained if there is a note scoped to
     the mismatching column (narrowest) OR to its table OR global
     (``tables=None``). Column-scoped notes beat table-scoped beats
     global, but any covering note suffices for the pass rule."""
@@ -310,7 +310,7 @@ def _clear_module_cache(packages: list[str]) -> None:
 
 
 def assert_differential_passes(fixture: FixtureSpec) -> None:
-    """SPEC §10.1 pass rule enforcer. Prints a readable diagnostic
+    """pass rule enforcer. Prints a readable diagnostic
     before raising so the test output tells the reader exactly which
     column drifted silently."""
     outcome, _ = run_differential(fixture)

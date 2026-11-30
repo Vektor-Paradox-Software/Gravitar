@@ -1,4 +1,4 @@
-"""SPEC-17 F-03: Mapped[Optional[str]], str | None, Union[str, None].
+"""F-03: Mapped[Optional[str]], str | None, Union[str, None].
 
 Three equivalent nullability expressions. Each should resolve to
 nullable=True on both sides.

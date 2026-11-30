@@ -1,4 +1,4 @@
-"""SPEC-17 S2 tests: class graph + MRO + external bases.
+"""S2 tests: class graph + MRO + external bases.
 
 Exercises the Phase 1–5 pipeline from ``classes.py`` end-to-end on
 F-09 (cross-file mixin) and F-16 (external base), plus unit tests
@@ -138,7 +138,7 @@ def test_known_columnless_external_base_doesnt_taint(tmp_path: Path) -> None:
 
 
 def test_known_columnless_set_matches_spec() -> None:
-    """SPEC §5.1: ``DeclarativeBase`` itself is columnless; several
+    """``DeclarativeBase`` itself is columnless; several
     stdlib typing bases are too."""
     assert "DeclarativeBase" in _KNOWN_COLUMNLESS
     assert "object" in _KNOWN_COLUMNLESS
@@ -287,7 +287,7 @@ def test_f09_mixin_class_itself_is_not_mapped() -> None:
 
 def test_f16_external_base_emits_scoped_note() -> None:
     """F-16: a mapped class with an external base must have a
-    scoped note on the graph (SPEC §5.3), AND external_base=True on
+    scoped note on the graph, AND external_base=True on
     the class itself."""
     cg, _ = _graph("F-16", ["models"])
 

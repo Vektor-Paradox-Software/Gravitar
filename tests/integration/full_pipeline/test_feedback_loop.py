@@ -7,7 +7,7 @@ resolving to `pattern_id_for()`'s category-based fallback "ast:missing_column"
 (feedback/ids.py), which is DSL-agnostic by construction: it's derived from
 the finding's `category`, never from anything parser-specific. Dismissing one
 finding and then observing the *other* (never itself touched) score lower is
-exactly the proof Section 4 asks for: "the reliability store isn't
+exactly the proof required: "the reliability store isn't
 accidentally keyed to something parser-specific." If it were keyed to, say,
 the parser class or the migration file, dismissing widgets.legacy would leave
 gadgets.notes at confidence 1.0 — which is precisely what these tests would
@@ -55,7 +55,7 @@ def test_dismissing_one_finding_lowers_a_different_findings_confidence(
 def test_dismissed_finding_and_untouched_finding_share_a_pattern_id(
     fixture_name: str, tmp_path: Path
 ) -> None:
-    """Not itself a claim SPEC-12 asks for directly, but it's the mechanism
+    """Not itself a direct requirement, but it's the mechanism
     the tests above rely on — worth asserting explicitly rather than only
     implicitly through the confidence-drop outcome."""
     repo = copy_fixture(fixture_name, tmp_path)

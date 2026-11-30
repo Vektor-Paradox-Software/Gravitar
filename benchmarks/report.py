@@ -1,4 +1,4 @@
-"""REPORT.md generator for the benchmark harness. SPEC-16 R0.
+"""REPORT.md generator for the benchmark harness.
 
 Produces one `REPORT.md` per run directory with:
 - Top-of-file totals (sum across projects)
@@ -114,7 +114,7 @@ def render_report(results: list[ProjectResult], generated_at: _dt.datetime | Non
 
 def write_result_json(result: ProjectResult, path: Path) -> None:
     """Write a per-project JSON next to the report. Used to feed
-    downstream tooling (SPEC-15 harness) or to diff two runs
+    downstream tooling or to diff two runs
     programmatically."""
     import json
 

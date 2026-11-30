@@ -43,7 +43,12 @@ instead of a false pass.
 Findings are tiered: **error** (clear drift that fails CI), **warning**
 (ambiguous — e.g. unresolvable types), and **review** (findings
 demoted because a scoped `Unresolved` note explains why Gravitar can't be
-fully confident; shown and tracked but doesn't fail CI).
+fully confident; shown and tracked but doesn't fail CI). A finding is
+**indeterminate** when a migration adds columns Gravitar cannot read, so it can
+neither confirm the finding nor rule it out. Indeterminate findings are shown
+with the note that explains them and make the run exit `11`, never `0`. A
+migration that adds columns Gravitar cannot read also makes the run exit `11`
+when nothing else is found, because those columns could not be checked.
 
 ## What it deliberately doesn't do
 
@@ -56,25 +61,29 @@ one ORM, not as a second production-grade integration.
 
 ## Known limitations
 
-Gravitar 0.1.0 is an early release. Know these limits before relying on it as a
+Gravitar 0.x is an early release. Know these limits before relying on it as a
 merge gate:
 
 - **What is compared.** Tables, columns, column types, nullability, and the
   migration revision chain. Indexes, foreign keys, unique and check
   constraints, server defaults, comments, views, triggers, and database-level
   enums are not compared, so drift in those objects is not reported.
-- **Databases and ORMs.** PostgreSQL type semantics only. SQLAlchemy 2.0 or
-  later. SQLModel models are not yet recognized: such a run reports
-  `0 tables` analyzed, and its findings should not be trusted.
+- **Databases and ORMs.** PostgreSQL type semantics only. SQLAlchemy 2.0.1 or
+  later, including SQLModel. Models must be declarative classes; tables
+  defined with `Table(...)` on a plain `MetaData` or mapped imperatively are
+  not read, and projects pinned to SQLAlchemy 1.x are not supported. If no model table is found while the
+  migrations create tables, Gravitar stops with a configuration error
+  instead of reporting drift.
 - **Schemas created outside migrations.** If your project creates its base
   tables with `metadata.create_all()` and only later changes go through
-  Alembic, Gravitar reports those base tables and columns as missing. Use
-  `gravitar baseline set` or `exclude.tables` in `.gravitar.yml` for them.
+  Alembic, list the module that defines those tables under
+  `alembic.baseline_models` in `.gravitar.yml`. Without it, Gravitar reports
+  those base tables and columns as missing.
 - **Migration code that cannot be read statically.** Dynamic SQL, loops over
-  values Gravitar cannot resolve, helper functions defined in other modules,
-  and similar patterns produce notes and lower confidence. Some of these
-  cases can still produce error-level findings. Check the coverage line and
-  notes before acting on a result.
+  values defined in other modules, helper functions imported from other
+  modules, and similar patterns produce notes and lower confidence. Some of
+  these cases can still produce error-level findings. Check the coverage line
+  and notes before acting on a result.
 - **Configuration.** Zero-config discovery expects an `alembic.ini` at the
   repository root and models in `models/` or `app/models/`. Flask-Migrate
   projects and repositories with `alembic.ini` elsewhere need a
@@ -138,9 +147,12 @@ gravitar check --format sarif     # SARIF 2.1.0 for GitHub Code Scanning
 gravitar check --format github    # GitHub Actions ::error / ::warning / ::notice
 ```
 
+The JSON envelope is at `schema_version` 3 since 0.2.0. If you parse JSON from
+0.1.x, see [docs/schema-migration.md](docs/schema-migration.md).
+
 The SARIF output is a drop-in for `gh api repos/O/R/code-scanning/sarifs`
 uploads: category rules, per-finding confidence as `rank`, demoted findings
-tagged as `kind: review`. The `github` format emits one workflow command per
+tagged as `kind: review`, indeterminate findings as `kind: open`. The `github` format emits one workflow command per
 finding so Gravitar appears inline on PR diffs with no SARIF upload step.
 
 If your repository doesn't match the default conventions, run `gravitar init` to
@@ -270,9 +282,18 @@ CI systems depend on these, so they're a stable contract:
 | `0`  | No drift found (or every finding is baselined) |
 | `1`  | Drift found (at least one error-tier *new* finding) |
 | `2`  | Configuration error (missing `alembic.ini`, unparseable `.gravitar.yml`, no default models package found) |
-| `3`  | Analysis error (migration files unparseable, a configured models package fails to import or raises on import). Distinct from drift: Gravitar couldn't complete the check |
+| `3`  | Analysis error (a configured models package fails to import or raises on import). Distinct from drift: Gravitar couldn't complete the check |
 | `10` | Warnings only, with `--warnings-as-nonzero` set (default exit is `0` if only warnings are present) |
-| `11` | Incomplete coverage, with `--strict-coverage` set — opt-in gate for CI pipelines that want `0` to mean "every revision fully resolved" |
+| `11` | Incomplete, when no error-tier drift was found. A migration file could not be parsed and was skipped, a finding is indeterminate, or a migration adds columns Gravitar could not read (each always), or, with `--strict-coverage` set, any revision was not fully resolved |
+
+A migration file that cannot be parsed does not stop the run: the other files are
+still analyzed, the file is listed as skipped in the coverage line, and the run
+exits `1` if it found drift, otherwise `11`. It never exits `0`. The same holds
+for indeterminate findings, and for a migration that adds columns Gravitar
+cannot read (for example a loop over values imported from another module):
+those columns could exist in the database without being in your models, so the
+run is incomplete even when every model column is accounted for. A loop over
+literal values is read normally and does not have this effect.
 
 ## Documentation
 

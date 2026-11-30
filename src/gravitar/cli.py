@@ -10,6 +10,7 @@ import click
 
 from gravitar import __version__
 from gravitar.analysis.demotion import demote_explained_findings
+from gravitar.analysis.indeterminate import mark_indeterminate
 from gravitar.analysis.live_corroboration import corroborate
 from gravitar.baseline import (
     baseline_path_for,
@@ -41,10 +42,9 @@ from gravitar.schema import Coverage, DriftFinding, Schema, Unresolved, sort_fin
 from gravitar.schema.compare import compare_schemas, filter_findings
 from gravitar.schema.migrations import (
     build_migration_result,
-    build_migration_schema,
     parse_versions_dir,
 )
-from gravitar.schema.models import load_model_schema
+from gravitar.schema.models import load_model_schema, load_model_tablenames
 from gravitar.schema.types import custom_types_scope
 
 
@@ -98,10 +98,15 @@ def init_cmd() -> None:
 
 def _analyze_tree(
     tree: TreeConfig, repo_path: Path
-) -> tuple[list[DriftFinding], list[Unresolved], Coverage, int, int]:
-    """SPEC-16 R10 (full): run the full parse → compare → demote → recalibrate
+) -> tuple[list[DriftFinding], list[Unresolved], Coverage, int, int, int]:
+    """Run the full parse → compare → demote → recalibrate
     pipeline against ONE tree, returning (findings, notes, coverage,
-    tables_analyzed, columns_analyzed). The caller aggregates across trees.
+    tables_analyzed, columns_analyzed, unreadable_additions). The caller
+    aggregates across trees. ``unreadable_additions`` counts the migration
+    operations that add columns Gravitar could not read (for example a loop
+    over imported values) to a table that still exists at the end. Such an
+    operation could add a column the models do not declare, so the run
+    cannot claim a clean result while any remain.
 
     Raises ConfigError (bad models path, missing versions dir) and
     AnalysisError-shaped exceptions (zero revisions) up to the CLI, which
@@ -118,7 +123,8 @@ def _analyze_tree(
     else:
         assert tree.versions_dir is not None
         model_schema = load_model_schema(tree.model_paths, tree.base_classes)
-        revisions = parse_versions_dir(tree.versions_dir)
+        tablenames = load_model_tablenames(tree.model_paths, tree.base_classes)
+        revisions = parse_versions_dir(tree.versions_dir, tablenames)
         where = str(tree.versions_dir)
 
     if not revisions:
@@ -126,23 +132,41 @@ def _analyze_tree(
             f"zero revisions found under {where}; check the configured migrations directory"
         )
 
-    migration_result = build_migration_result(revisions)
+    baseline_schema = (
+        load_model_schema(tree.baseline_model_paths, None) if tree.baseline_model_paths else None
+    )
+    migration_result = build_migration_result(revisions, baseline_schema)
+    if not model_schema and migration_result.schema:
+        # Every migration table would be reported as orphaned. That is a
+        # configuration problem (wrong models path or base class), not drift.
+        raise ConfigError(
+            f"no model tables found for {where}, but the migrations create "
+            f"{len(migration_result.schema)}; check models.paths and models.base_classes"
+        )
     findings = compare_schemas(model_schema, migration_result.schema) + migration_result.findings
     findings = demote_explained_findings(findings, migration_result.taint)
+    findings = mark_indeterminate(
+        findings, migration_result.unresolved_additions, migration_result.uncertain_raw_sql
+    )
     findings = apply_reliability(findings, feedback_store.db_path_for(repo_path))
     tables_analyzed = len(model_schema)
     columns_analyzed = sum(len(table["columns"]) for table in model_schema.values())
+    # Unparseable files (``any_table``) are already counted as skipped revisions.
+    unreadable_additions = sum(
+        1 for addition in migration_result.unresolved_additions if not addition.any_table
+    )
     return (
         findings,
         migration_result.notes,
         migration_result.coverage,
         tables_analyzed,
         columns_analyzed,
+        unreadable_additions,
     )
 
 
 def _merge_coverage(coverages: list[Coverage]) -> Coverage:
-    """SPEC-16 R10 (full): across trees, coverage sums per-field. A clean
+    """Across trees, coverage sums per-field. A clean
     repo of two trees with 10 revisions each shows revisions_total=20."""
     merged = Coverage(
         revisions_total=0,
@@ -160,8 +184,8 @@ def _merge_coverage(coverages: list[Coverage]) -> Coverage:
 
 def _load_django(app_path: str) -> tuple[Schema, Path, str]:
     """Load a Django app's model schema, and resolve its migrations directory
-    and app_label for the migration-parsing step that follows (SPEC-
-    GENERALIZATION-ENGINE.md Section 4). Deferred import: a pure-Alembic
+    and app_label for the migration-parsing step that follows.
+    Deferred import: a pure-Alembic
     install never needs the 'django' package at all.
     """
     try:
@@ -278,6 +302,7 @@ def check_cmd(
     all_coverages: list[Coverage] = []
     total_tables = 0
     total_columns = 0
+    total_unreadable_additions = 0
     resolved = None
 
     try:
@@ -299,19 +324,21 @@ def check_cmd(
         want_sarif = effective_format == "sarif"
         want_github = effective_format == "github"
 
-        # SPEC-16 R13 (full): install the user-provided custom-type map
+        # install the user-provided custom-type map
         # for every parser + model-loader call made under this scope. The
         # map is read via a ContextVar inside normalize_type/normalize_ast_type
         # so handlers don't need to thread it through every signature.
         with custom_types_scope(resolved.custom_types):
             for tree in resolved.all_trees():
                 try:
-                    findings, notes, coverage, tables, columns = _analyze_tree(tree, repo_path)
+                    findings, notes, coverage, tables, columns, unreadable = _analyze_tree(
+                        tree, repo_path
+                    )
                 except ConfigError as e:
                     _emit_error(str(e), want_json)
                     sys.exit(EXIT_ANALYSIS_ERROR)
                 except Exception as e:
-                    # Per-tree parse errors (R11) are already notes inside the tree;
+                    # Per-tree parse errors are already notes inside the tree;
                     # anything bubbling up to here is a genuinely fatal failure
                     # (bad .ini, unreadable versions dir, un-importable models).
                     _emit_error(f"analysis error: {e}", want_json)
@@ -321,6 +348,7 @@ def check_cmd(
                 all_coverages.append(coverage)
                 total_tables += tables
                 total_columns += columns
+                total_unreadable_additions += unreadable
     finally:
         if str(repo_path) in sys.path:
             sys.path.remove(str(repo_path))
@@ -339,7 +367,7 @@ def check_cmd(
     )
     merged_coverage = _merge_coverage(all_coverages)
 
-    # SPEC-16 R14 (remainder): baseline/ratchet. If a baseline file exists
+    # baseline/ratchet. If a baseline file exists
     # and --no-baseline wasn't passed, partition findings into "baselined"
     # (already-known drift that doesn't fail CI) and "new" (unseen drift
     # that does). --show-all keeps baselined findings in the output;
@@ -378,6 +406,7 @@ def check_cmd(
             notes=all_notes,
             coverage=merged_coverage,
             baselined_ids=baselined_ids,
+            unreadable_additions=total_unreadable_additions,
         )
     elif want_github:
         output = format_github(
@@ -398,13 +427,14 @@ def check_cmd(
             quiet=effective_quiet,
             no_color=color_disabled,
             baselined_ids=baselined_ids,
+            unreadable_additions=total_unreadable_additions,
         )
     click.echo(output, nl=False)
 
-    # SPEC-16 R14 (remainder): exit code reflects NEW drift only. A baselined
+    # exit code reflects NEW drift only. A baselined
     # finding is pre-existing drift the team has agreed to carry, so it must
     # not fail CI; otherwise ratcheting is impossible. Count by *effective*
-    # tier (after R3 demotion), not raw severity.
+    # tier (after demotion), not raw severity.
     def _is_new(f: DriftFinding) -> bool:
         return baselined_ids is None or compute_finding_id(f) not in baselined_ids
 
@@ -420,9 +450,17 @@ def check_cmd(
     # anything the user can act on.
     if errors:
         sys.exit(EXIT_DRIFT)
+    # A migration file that could not be parsed was skipped, a finding is
+    # indeterminate (unresolved analysis could explain it), or a migration
+    # adds columns Gravitar could not read (they could be columns the models
+    # do not declare). In each case the result is neither confirmed drift nor
+    # a clean pass: exit "incomplete" whether or not --strict-coverage is set.
+    indeterminate = sum(1 for f in all_findings if f["kind"] == "indeterminate" and _is_new(f))
+    if merged_coverage["revisions_skipped"] or indeterminate or total_unreadable_additions:
+        sys.exit(EXIT_INCOMPLETE)
     if warnings and warnings_as_nonzero:
         sys.exit(EXIT_WARNINGS_ONLY)
-    # SPEC-16 Amendment R7 / T5: a clean run with incomplete coverage must
+    # A clean run with incomplete coverage must
     # not look identical to a fully-covered clean run. --strict-coverage is
     # the opt-in gate for CI pipelines that want "no notes" to fail.
     if strict_coverage and all_notes:
@@ -433,9 +471,9 @@ def check_cmd(
 def _analyze_for_feedback(repo_path: Path) -> list[DriftFinding]:
     """Re-run the same analysis `check` uses, unfiltered and unsorted, so
     `feedback confirm`/`dismiss` can locate a finding by id. feedback.sqlite
-    stores only ids and pattern_ids (Section 3.1), not full finding data, so the
+    stores only ids and pattern_ids, not full finding data, so the
     finding itself is always looked up fresh against the current repo state
-    rather than cached. SPEC-16 R10 (full): iterates every tree so a
+    rather than cached. It iterates every tree so a
     finding in a plugin/extra tree is still resolvable.
     """
     sys.path.insert(0, str(repo_path))
@@ -455,9 +493,17 @@ def _analyze_for_feedback(repo_path: Path) -> list[DriftFinding]:
                 else:
                     assert tree.versions_dir is not None
                     model_schema = load_model_schema(tree.model_paths, tree.base_classes)
-                    revisions = parse_versions_dir(tree.versions_dir)
-                migration_schema, chain_findings = build_migration_schema(revisions)
-                combined.extend(compare_schemas(model_schema, migration_schema) + chain_findings)
+                    revisions = parse_versions_dir(
+                        tree.versions_dir,
+                        load_model_tablenames(tree.model_paths, tree.base_classes),
+                    )
+                baseline = (
+                    load_model_schema(tree.baseline_model_paths, None)
+                    if tree.baseline_model_paths
+                    else None
+                )
+                result = build_migration_result(revisions, baseline)
+                combined.extend(compare_schemas(model_schema, result.schema) + result.findings)
     finally:
         sys.path.remove(str(repo_path))
 

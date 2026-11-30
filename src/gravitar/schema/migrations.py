@@ -15,10 +15,11 @@ should prefer `schema.parsers.alembic_parser` directly.
 
 from __future__ import annotations
 
+import copy
 import itertools
 from collections import defaultdict, deque
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from gravitar.analysis import sql_patterns
 from gravitar.analysis.confidence import score_finding
@@ -116,7 +117,7 @@ def _raw_sql_finding(
 ) -> DriftFinding:
     """Build a warning finding for raw SQL Gravitar can't apply (unknown
     pattern, or ``op.execute(variable)`` where ``line`` is still useful as
-    the fingerprint tiebreaker). SPEC-16 amendment R12 passes the statement's
+    the fingerprint tiebreaker). Raw SQL classification passes the statement's
     source line through so multiple raw-SQL findings in one revision no
     longer collide on the same ``finding_id``.
     """
@@ -302,7 +303,7 @@ def _ancestors_of(head: str, by_id: dict[str, Revision], reachable: set[str]) ->
 
 
 def _disagreement_findings(heads: list[str], head_schemas: dict[str, Schema]) -> list[DriftFinding]:
-    """Section 5: branching is legal, but if two heads disagree on a shared
+    """branching is legal, but if two heads disagree on a shared
     table/column's state, that's a broken_chain finding, not silently unioned.
     """
     findings: list[DriftFinding] = []
@@ -331,6 +332,7 @@ def _op_create_table(schema: Schema, op: Operation, source_file: str) -> None:
             primary_key=spec.primary_key,
             source_file=source_file,
             source_line=op.line,
+            enum_name=spec.enum_name,
         )
         for spec in op.columns
     }
@@ -354,6 +356,7 @@ def _op_add_column(schema: Schema, op: Operation, source_file: str) -> None:
         primary_key=spec.primary_key,
         source_file=source_file,
         source_line=op.line,
+        enum_name=spec.enum_name,
     )
 
 
@@ -367,6 +370,7 @@ def _op_alter_column(schema: Schema, op: Operation, source_file: str) -> None:
     column = table["columns"][op.column_name]
     if op.type is not None:
         column["type"] = op.type
+        column["enum_name"] = op.enum_name
     if op.nullable is not None:
         column["nullable"] = op.nullable
     if op.new_column_name is not None and op.new_column_name != op.column_name:
@@ -422,8 +426,10 @@ _OP_HANDLERS: dict[str, _OpHandler] = {
 }
 
 
-def _apply_operations(order: list[str], by_id: dict[str, Revision]) -> Schema:
-    schema: Schema = {}
+def _apply_operations(
+    order: list[str], by_id: dict[str, Revision], initial_schema: Schema | None = None
+) -> Schema:
+    schema: Schema = copy.deepcopy(initial_schema) if initial_schema else {}
     for revision_id in order:
         for op in by_id[revision_id].operations:
             handler = _OP_HANDLERS.get(op.op)
@@ -432,7 +438,7 @@ def _apply_operations(order: list[str], by_id: dict[str, Revision]) -> Schema:
     return schema
 
 
-# SPEC-16 amendment R12: statements that cannot modify schema state. If
+# statements that cannot modify schema state. If
 # op.execute() runs one of these, there's nothing for Gravitar to apply, nothing
 # for anyone to review — classify as inert, emit no finding and no note.
 _INERT_SQL_PREFIXES = (
@@ -462,27 +468,112 @@ def _is_inert_sql(sql: str) -> bool:
 
 
 def _apply_operations_with_raw_sql(
-    order: list[str], by_id: dict[str, Revision]
-) -> tuple[Schema, list[DriftFinding], list[Unresolved]]:
-    """SPEC-16 amendment R12: interleaves raw-SQL classification with ordinary
+    order: list[str], by_id: dict[str, Revision], initial_schema: Schema | None = None
+) -> tuple[
+    Schema, list[DriftFinding], list[Unresolved], list[UnresolvedAddition], list[UncertainRawSql]
+]:
+    """Interleaves raw-SQL classification with ordinary
     op replay in revision order. A recognizable DDL raw SQL op mutates the
     schema state alongside native ops; an inert DML statement emits nothing;
     a dynamic ``op.execute(variable)`` becomes a note; an unrecognized DDL
     stays a warning finding (previously the only path).
+
+    ``initial_schema`` is the state before the first revision (tables a
+    project creates with ``create_all()``); it is copied, never mutated.
     """
-    schema: Schema = {}
+    schema: Schema = copy.deepcopy(initial_schema) if initial_schema else {}
     findings: list[DriftFinding] = []
     notes: list[Unresolved] = []
+    additions: list[UnresolvedAddition] = []
+    uncertain: list[UncertainRawSql] = []
     for revision_id in order:
         revision = by_id[revision_id]
         for op in revision.operations:
+            if op.op == "execute":
+                rename = _raw_sql_table_rename(schema, op)
+                if rename is not None:
+                    # Applied exactly like ``op.rename_table``.
+                    op = rename
+            _track_unresolved_additions(schema, revision, op, additions)
             handler = _OP_HANDLERS.get(op.op)
             if handler is not None:
                 handler(schema, op, revision.source_file)
                 continue
             if op.op == "execute":
-                _handle_raw_sql(schema, revision, op, findings, notes)
-    return schema, findings, notes
+                _handle_raw_sql(schema, revision, op, findings, notes, uncertain)
+    return schema, findings, notes, additions, uncertain
+
+
+def _raw_sql_table_rename(schema: Schema, op: Operation) -> Operation | None:
+    """``ALTER TABLE <t> RENAME TO <new>`` on a table the replay knows, as the
+    equivalent ``rename_table`` operation. None for anything else."""
+    if op.raw_sql is None:
+        return None
+    matched = sql_patterns.match(op.raw_sql)
+    if matched is None or matched.pattern_id != "sql:rename_table":
+        return None
+    if matched.table not in schema or matched.new_table is None:
+        return None
+    return Operation(
+        op="rename_table", line=op.line, table=matched.table, new_table=matched.new_table
+    )
+
+
+def _apply_enum_add_value(schema: Schema, added: sql_patterns.EnumAddValue) -> bool:
+    """Add ``added.label`` to every column whose enum type is ``added.type_name``.
+    Returns False when no column in the replay uses that type."""
+    columns = [
+        column
+        for table in schema.values()
+        for column in table["columns"].values()
+        if column.get("enum_name") == added.type_name and column["type"].startswith("enum(")
+    ]
+    for column in columns:
+        labels = set(filter(None, column["type"][len("enum(") : -1].split(",")))
+        labels.add(added.label)
+        column["type"] = f"enum({','.join(sorted(labels))})"
+    return bool(columns)
+
+
+def _is_unresolved_addition(op: Operation) -> bool:
+    return op.op == "add_column" and (
+        op.table is None or not op.columns or any(not spec.name for spec in op.columns)
+    )
+
+
+def _track_unresolved_additions(
+    schema: Schema, revision: Revision, op: Operation, additions: list[UnresolvedAddition]
+) -> None:
+    """Record unresolved ``add_column`` ops and keep earlier records current
+    as later ops rename, drop, or explicitly remove columns. Called before
+    the op is applied, so ``schema`` is the state the op runs against."""
+    if _is_unresolved_addition(op):
+        if op.table is None:
+            tables = set(schema)
+        else:
+            tables = {op.table} if op.table in schema else set()
+        additions.append(
+            UnresolvedAddition(
+                revision=revision.revision,
+                source_file=revision.source_file,
+                line=op.line,
+                tables=tables,
+                excluded=set(),
+                note_ids=[],
+            )
+        )
+        return
+    if op.op == "rename_table" and op.table is not None and op.new_table is not None:
+        for addition in additions:
+            if op.table in addition.tables:
+                addition.tables.discard(op.table)
+                addition.tables.add(op.new_table)
+    elif op.op == "drop_table" and op.table is not None:
+        for addition in additions:
+            addition.tables.discard(op.table)
+    elif op.op == "drop_column" and op.table is not None and op.column_name is not None:
+        for addition in additions:
+            addition.excluded.add((op.table, op.column_name))
 
 
 def _handle_raw_sql(
@@ -491,8 +582,9 @@ def _handle_raw_sql(
     op: Operation,
     findings: list[DriftFinding],
     notes: list[Unresolved],
+    uncertain: list[UncertainRawSql],
 ) -> None:
-    """R12 raw-SQL classification. Four branches:
+    """Raw-SQL classification. Four branches:
     1. ``op.execute(variable)`` — dynamic, emits a note scoped globally.
     2. Inert DML/PRAGMA/control statement — no finding, no note.
     3. Recognizable DDL whose pattern Gravitar can replay — apply to
@@ -517,12 +609,65 @@ def _handle_raw_sql(
         return
     if _is_inert_sql(op.raw_sql):
         return
+    enum_added = sql_patterns.match_enum_add_value(op.raw_sql)
+    if enum_added is not None and _apply_enum_add_value(schema, enum_added):
+        return
     matched = sql_patterns.match(op.raw_sql)
     if matched is not None and _apply_recovered_ddl(schema, revision, op, matched):
         return
     # No pattern matched, or the match couldn't be applied (schema reference
     # went orphan). Fall back to the existing _raw_sql_finding_for logic.
     findings.append(_raw_sql_finding_for(revision, op, schema))
+    _record_uncertain_raw_sql(schema, revision, op, notes, uncertain)
+
+
+def _record_uncertain_raw_sql(
+    schema: Schema,
+    revision: Revision,
+    op: Operation,
+    notes: list[Unresolved],
+    uncertain: list[UncertainRawSql],
+) -> None:
+    """A table rename or ``ALTER TYPE`` that was not applied could explain
+    specific findings. Record a note that says so and what it could have
+    changed; findings it can explain become indeterminate later (see
+    ``analysis/indeterminate.py``). Other unapplied SQL keeps only its
+    warning, as before."""
+    assert op.raw_sql is not None
+    scope = sql_patterns.uncertain_scope(op.raw_sql)
+    if not scope:
+        return
+    enum_columns = {
+        (table_name, column_name)
+        for table_name, table in schema.items()
+        for column_name, column in table["columns"].items()
+        if column.get("enum_name") in scope.enum_types
+    }
+    note = make_unresolved(
+        "raw_sql_unresolved",
+        _uncertain_detail(scope),
+        SourceLocation(file=revision.source_file, line=op.line, revision_id=revision.revision),
+    )
+    notes.append(note)
+    uncertain.append(
+        UncertainRawSql(
+            note_id=note["id"],
+            renamed_tables=set(scope.renamed_tables),
+            column_tables=set(scope.column_tables),
+            enum_columns=enum_columns,
+        )
+    )
+
+
+def _uncertain_detail(scope: sql_patterns.UncertainScope) -> str:
+    parts = []
+    if scope.renamed_tables:
+        parts.append("renames table " + "/".join(sorted(scope.renamed_tables)))
+    if scope.column_tables:
+        parts.append("renames columns of " + ", ".join(sorted(scope.column_tables)))
+    if scope.enum_types:
+        parts.append("alters enum type " + ", ".join(sorted(scope.enum_types)))
+    return ("raw SQL not applied: " + "; ".join(parts))[:80]
 
 
 def _apply_recovered_ddl(
@@ -542,7 +687,7 @@ def _apply_recovered_ddl(
     column_name = matched.column
     if matched.pattern_id == "sql:add_column":
         # ADD COLUMN on a known table is clean; on an unknown table it's
-        # orphaned_reference. We don't know the type here (R12 doesn't
+        # orphaned_reference. We don't know the type here (this step doesn't
         # parse column type out of raw SQL) — mark unknown so comparator
         # emits an unknown_type if the model declares one.
         if table_name not in schema:
@@ -574,12 +719,53 @@ def _apply_recovered_ddl(
 
 
 @dataclass
+class UnresolvedAddition:
+    """An ``add_column`` whose target Gravitar could not read statically: the
+    table, the column, or both come from values it cannot resolve (for
+    example a loop over columns imported from another module).
+
+    ``tables`` are the tables it could have added to: the named table, or,
+    when the table is unknown, every table that existed at that point of the
+    replay (renamed and dropped tables are tracked forward). ``excluded``
+    holds ``(table, column)`` pairs a later revision drops explicitly; the
+    addition cannot explain those. ``note_ids`` are the notes that describe
+    what could not be resolved.
+
+    ``any_table`` is set for a migration file that could not be parsed at
+    all. Its place in the revision chain and its operations are unknown, so
+    it could have created any table or added any column.
+    """
+
+    revision: str | None
+    source_file: str
+    line: int | None
+    tables: set[str]
+    excluded: set[tuple[str, str]]
+    note_ids: list[str]
+    any_table: bool = False
+
+
+@dataclass
+class UncertainRawSql:
+    """A raw-SQL statement Gravitar could not apply that could explain
+    specific findings: a table rename (``renamed_tables``, both names), a
+    column rename (``column_tables``), or an ``ALTER TYPE`` on the enum used
+    by ``enum_columns`` (``(table, column)`` pairs at that point of the
+    replay). ``note_id`` is the note that records the statement."""
+
+    note_id: str
+    renamed_tables: set[str]
+    column_tables: set[str]
+    enum_columns: set[tuple[str, str]]
+
+
+@dataclass
 class MigrationResult:
-    """SPEC-16 v1.0 §4. Everything the comparator and output stages need from
-    one migration tree, in one struct. ``taint`` is the fast lookup for R3's
+    """Everything the comparator and output stages need from
+    one migration tree, in one struct. ``taint`` is the fast lookup for the demotion step's
     severity policy (``taint[table]`` is "all notes scoped to this table");
     ``global_notes`` is the ``tables=None`` subset that lowers overall
-    confidence but doesn't demote any single finding (amendment Decision #2).
+    confidence but doesn't demote any single finding (by design).
     """
 
     schema: Schema
@@ -588,12 +774,16 @@ class MigrationResult:
     taint: dict[str, list[Unresolved]]
     global_notes: list[Unresolved]
     coverage: Coverage
+    unresolved_additions: list[UnresolvedAddition]
+    uncertain_raw_sql: list[UncertainRawSql] = field(default_factory=list)
 
 
-def build_migration_result(revisions: list[Revision]) -> MigrationResult:
+def build_migration_result(
+    revisions: list[Revision], initial_schema: Schema | None = None
+) -> MigrationResult:
     """Full-fidelity version of :func:`build_migration_schema`: returns the
     schema and findings as before, plus the aggregated unresolved notes,
-    per-table taint, and coverage counts (SPEC-16 v1.0 §4 / R7).
+    per-table taint, and coverage counts.
     """
     by_id: dict[str, Revision] = {r.revision: r for r in revisions if r.revision is not None}
 
@@ -602,8 +792,8 @@ def build_migration_result(revisions: list[Revision]) -> MigrationResult:
     children: dict[str, list[str]] = defaultdict(list)
 
     # Collect notes from EVERY revision, including the revision=None ones
-    # that R11's fault isolation produces for unparseable files. Dropping
-    # those here would reintroduce exactly the silent failure R11 fixes.
+    # that per-file fault isolation produces for unparseable files. Dropping
+    # those here would reintroduce exactly the silent failure that isolation fixes.
     for rev in revisions:
         notes.extend(rev.notes)
         for op in rev.operations:
@@ -630,20 +820,52 @@ def build_migration_result(revisions: list[Revision]) -> MigrationResult:
     if len(heads) > 1:
         head_schemas = {
             head: _apply_operations(
-                _topological_order(_ancestors_of(head, by_id, reachable), children), by_id
+                _topological_order(_ancestors_of(head, by_id, reachable), children),
+                by_id,
+                initial_schema,
             )
             for head in heads
         }
         findings.extend(_disagreement_findings(heads, head_schemas))
 
-    # SPEC-16 amendment R12: interleave non-execute ops and recognizable raw
+    # interleave non-execute ops and recognizable raw
     # SQL into one pass so recovered DDL actually updates schema state
     # (previously raw SQL only produced findings, never applied).
-    schema, raw_sql_findings, raw_sql_notes = _apply_operations_with_raw_sql(
-        _topological_order(reachable, children), by_id
+    schema, raw_sql_findings, raw_sql_notes, additions, uncertain = _apply_operations_with_raw_sql(
+        _topological_order(reachable, children), by_id, initial_schema
     )
     findings.extend(raw_sql_findings)
     notes.extend(raw_sql_notes)
+    for addition in additions:
+        # The notes that describe what was unresolved in that revision. An
+        # addition with no such note is left out, so nothing is ever marked
+        # indeterminate without a recorded reason.
+        addition.note_ids = sorted(
+            {
+                note["id"]
+                for note in notes
+                if note["source"]["file"] == addition.source_file
+                and note["source"]["revision_id"] == addition.revision
+            }
+        )
+    additions = [a for a in additions if a.note_ids and a.tables]
+    # A file that could not be parsed is skipped: nothing it does is known.
+    for rev in revisions:
+        if rev.revision is not None:
+            continue
+        for note in rev.notes:
+            if note["reason"] == "parse_error":
+                additions.append(
+                    UnresolvedAddition(
+                        revision=None,
+                        source_file=rev.source_file,
+                        line=note["source"]["line"],
+                        tables=set(),
+                        excluded=set(),
+                        note_ids=[note["id"]],
+                        any_table=True,
+                    )
+                )
 
     taint, global_notes = _build_taint(notes)
     coverage = _compute_coverage(revisions, by_id, notes)
@@ -654,13 +876,15 @@ def build_migration_result(revisions: list[Revision]) -> MigrationResult:
         taint=taint,
         global_notes=global_notes,
         coverage=coverage,
+        unresolved_additions=additions,
+        uncertain_raw_sql=uncertain,
     )
 
 
 def _build_taint(
     notes: list[Unresolved],
 ) -> tuple[dict[str, list[Unresolved]], list[Unresolved]]:
-    """SPEC-16 v1.0 §4. A note with tables=None is "global"; a note with
+    """A note with tables=None is "global"; a note with
     tables set adds this note to taint[t] for each t it names."""
     taint: dict[str, list[Unresolved]] = defaultdict(list)
     global_notes: list[Unresolved] = []
@@ -677,9 +901,9 @@ def _compute_coverage(
     revisions: list[Revision], by_id: dict[str, Revision], notes: list[Unresolved]
 ) -> Coverage:
     """A revision counts as 'skipped' if the file produced a parse_error note
-    (R11 couldn't even read it as Python; its ``revision`` is None and
+    (It couldn't even read it as Python; its ``revision`` is None and
     ``source_file`` is all we have), 'partial' if any other note is scoped
-    to it, and 'fully_resolved' otherwise. Amendment T4.
+    to it, and 'fully_resolved' otherwise.
     """
     skipped_files = {note["source"]["file"] for note in notes if note["reason"] == "parse_error"}
     partial_revisions = {
@@ -702,7 +926,7 @@ def _compute_coverage(
 def build_migration_schema(revisions: list[Revision]) -> tuple[Schema, list[DriftFinding]]:
     """Backward-compatible thin wrapper around :func:`build_migration_result`.
     Existing callers (direct test imports) keep working; new code should
-    prefer the richer result. SPEC-16 v1.0 §4 explicitly keeps this signature
+    prefer the richer result. This signature is kept
     unchanged for the migration period.
     """
     result = build_migration_result(revisions)
@@ -710,10 +934,10 @@ def build_migration_schema(revisions: list[Revision]) -> tuple[Schema, list[Drif
 
 
 def _raw_sql_finding_for(revision: Revision, op: Operation, schema: Schema) -> DriftFinding:
-    """Classify a single `op.execute(...)` call (Section 5) against the final schema
+    """Classify a single `op.execute(...)` call against the final schema
     state and build the finding it should contribute. A matched pattern whose
     table/column isn't present in `schema` is a distinct, lower-confidence finding
-    (Section 6's "orphaned reference" failure mode) rather than a silently accepted
+    rather than a silently accepted
     match.
     """
     if op.raw_sql is None:

@@ -1,4 +1,4 @@
-"""SPEC-18 T0: CLI entry point for the oracle harness.
+"""CLI entry point for the oracle harness.
 
 Usage:
     python -m benchmarks.oracle list                 # enumerate ProjectUnits
@@ -6,11 +6,11 @@ Usage:
     python -m benchmarks.oracle run --config <path>  # alternate manifest
 
 The ``run`` subcommand is the T0 skeleton — it emits a summary.json with
-the SPEC-18 §8 top-level keys populated with placeholder values and an
+the summary top-level keys populated with placeholder values and an
 ``unrunnable: {reason: T0_skeleton_only}`` per unit. T1+ fill in the
 actual oracle output.
 
-Separate from the pre-SPEC-18 ``benchmarks/run.py`` harness: both can
+Separate from the older ``benchmarks/run.py`` harness: both can
 coexist during the transition. ``run.py`` runs static-oracle flows
 against the self-test corpus; ``python -m benchmarks.oracle`` is the
 Postgres-oracle harness scaffold.
@@ -40,7 +40,7 @@ def cmd_list(args: argparse.Namespace) -> int:
     units = load_oracle_units(args.config)
     if not units:
         print(
-            f"oracle: no oracle_units in {args.config}; see SPEC-18 §3 for the shape",
+            f"oracle: no oracle_units in {args.config}; see benchmarks/README.md for the shape",
             file=sys.stderr,
         )
         return 0
@@ -59,7 +59,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     print(
         "oracle: T0 is the skeleton only — no Postgres oracle yet. "
         "Each unit is marked unrunnable(reason='T0_skeleton_only'). "
-        "T1 stands up Postgres; see SPEC-18 §12.",
+        "a later version stands up Postgres.",
         file=sys.stderr,
     )
     return 0
@@ -79,7 +79,7 @@ def _parser() -> argparse.ArgumentParser:
 
     run = subs.add_parser(
         "run",
-        help="run the oracle (T0: emit empty summary.json; T1+ run the real oracle)",
+        help="run the oracle (emit empty summary.json; T1+ run the real oracle)",
     )
     run.add_argument(
         "--out",

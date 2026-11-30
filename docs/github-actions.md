@@ -125,9 +125,14 @@ be explicit about it.
   dependencies is not installed in the job.
 - **Exit code 2, "alembic.ini not found"** — same idea, but for the Alembic side;
   set `alembic.config` or `alembic.script_location`.
-- **Exit code 3** — Gravitar couldn't complete the analysis (an unparseable
-  migration file, or an exception raised while importing your models package).
-  The error message includes the file and line where it happened.
+- **Exit code 3**: Gravitar couldn't complete the analysis (an exception
+  raised while importing your models package). The error message includes the
+  file and line where it happened.
+- **Exit code 11**: a migration file could not be parsed and was skipped, a
+  finding is indeterminate, a migration adds columns Gravitar cannot read (even
+  when no finding results), or `--strict-coverage` is set and a revision was not fully resolved. The notes
+  in the output name the file and line. A file written for a newer Python
+  version than the job uses is a common cause; run the job on that version.
 
 For the full list of failure modes and exit codes, see the "Exit codes"
 section of the main [README](../README.md).

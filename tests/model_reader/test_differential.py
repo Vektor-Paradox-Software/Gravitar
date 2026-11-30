@@ -1,4 +1,4 @@
-"""SPEC-17 S0 tests: differential harness + zero-execution audit.
+"""S0 tests: differential harness + zero-execution audit.
 
 Two kinds of test here:
 
@@ -12,7 +12,7 @@ Two kinds of test here:
    reader result and confirm the harness fails loudly. Protects
    against a future "harness always passes" regression.
 
-Zero-execution tests (§8) live in ``test_zero_execution.py`` as a
+Zero-execution tests live in ``test_zero_execution.py`` as a
 separate file so the audit hook state can't contaminate anything else.
 """
 
@@ -99,7 +99,7 @@ def test_harness_detects_a_silent_mismatch_in_reader_output() -> None:
 
 
 def test_harness_allows_mismatch_when_a_note_scopes_it() -> None:
-    """SPEC §10.1: a mismatch IS allowed when the reader emits a note
+    """a mismatch IS allowed when the reader emits a note
     scoped to the mismatching table/column. The note is the honest
     admission "I couldn't fully resolve this." """
     from gravitar.schema import SourceLocation, make_unresolved

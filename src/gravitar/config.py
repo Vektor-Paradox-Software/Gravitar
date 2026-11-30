@@ -30,16 +30,16 @@ _DEFAULT_CHECKS: dict[str, bool] = {
     "broken_chain": True,
 }
 
-# The full .gravitar.yml schema (Section 2.2): top-level section -> its known keys.
-# ``alembic.versions_dir`` is SPEC-16 R10 (full): no-ini support — projects such
+# The full .gravitar.yml schema: top-level section -> its known keys.
+# ``alembic.versions_dir`` is no-ini support — projects such
 # as Flask-Migrate ship no alembic.ini, so users point directly at the versions
-# directory. ``trees:`` is R10's ProjectUnit multi-tree key. ``types:`` is
-# SPEC-16 R13 (full): project-local custom type → canonical type map so unmapped
+# directory. ``trees:`` is the multi-tree key. ``types:`` is
+# project-local custom type → canonical type map so unmapped
 # column types stop reading as type_mismatch (for example Airflow's `TIMESTAMP`
 # wrappers, MLflow's `JsonBlob`).
 _KNOWN_KEYS: dict[str, set[str]] = {
     "models": {"paths", "base_classes"},
-    "alembic": {"config", "script_location", "versions_dir"},
+    "alembic": {"config", "script_location", "versions_dir", "baseline_models"},
     "django": {"app_path"},
     "checks": set(_DEFAULT_CHECKS),
     "exclude": {"tables", "columns"},
@@ -54,12 +54,12 @@ _KNOWN_TREE_KEYS: set[str] = {"name", "models", "alembic", "django"}
 
 @dataclass
 class TreeConfig:
-    """SPEC-16 Amendment R10 (full): one analysis unit within a repo.
+    """One analysis unit within a repo.
 
     A ``TreeConfig`` is a models-plus-migrations pair — one DSL, one models
     package (or Django app), one versions directory. Repos such as CTFd
     (core plus plugins), Nautobot (core plus apps), and large monorepos
-    ship multiple of these per checkout; R10 analyzes each and aggregates
+    ship multiple of these per checkout; Gravitar analyzes each and aggregates
     the output.
     """
 
@@ -69,6 +69,9 @@ class TreeConfig:
     versions_dir: Path | None  # Alembic only
     django_app_path: str | None  # Django only
     name: str | None = None  # Human-readable label for output; defaults to inferred
+    # Model modules whose tables exist before the first migration runs (a
+    # project that calls ``metadata.create_all()`` and then ``alembic upgrade``).
+    baseline_model_paths: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -83,17 +86,18 @@ class ResolvedConfig:
     exclude_columns: list[str] = field(default_factory=list)
     output_format: str = "text"
     quiet: bool = False
-    # SPEC-16 R10 (full): additional trees analyzed in the same run. The
-    # primary tree stays in the top-level fields above for pre-R10
+    # additional trees analyzed in the same run. The
+    # primary tree stays in the top-level fields above for older
     # back-compat; ``extra_trees`` holds any trees declared under the YAML
     # ``trees:`` key.
     extra_trees: list[TreeConfig] = field(default_factory=list)
-    # SPEC-16 R13 (full): user-provided custom-type aliases. Keys are the
+    # user-provided custom-type aliases. Keys are the
     # project-local type names (e.g. ``JsonBlob``, ``PasswordHash``) that
     # appear in migrations/models; values are the canonical type strings
     # Gravitar should treat them as (e.g. ``json``, ``varchar(60)``).
     # Unmapped custom types stay as ``unknown:X`` and produce a note.
     custom_types: dict[str, str] = field(default_factory=dict)
+    baseline_model_paths: list[str] = field(default_factory=list)
 
     def primary_tree(self) -> TreeConfig:
         """The top-level tree, mapped onto the common TreeConfig shape so
@@ -105,6 +109,7 @@ class ResolvedConfig:
             versions_dir=self.versions_dir,
             django_app_path=self.django_app_path,
             name=None,
+            baseline_model_paths=self.baseline_model_paths,
         )
 
     def all_trees(self) -> list[TreeConfig]:
@@ -117,8 +122,8 @@ def resolve_config(repo_path: Path, config_override: Path | None) -> ResolvedCon
     the config file nor the default repository conventions resolve successfully,
     or if the config file itself is malformed or contains unknown keys.
 
-    A `django:` section switches the whole repository to Django mode (Section 4);
-    absent, Gravitar assumes Alembic, unchanged from pre-Milestone-10 behavior.
+    A `django:` section switches the whole repository to Django mode;
+    absent, Gravitar assumes Alembic.
     """
     config_path = config_override or (repo_path / ".gravitar.yml")
     user_config: dict[str, Any] = {}
@@ -168,6 +173,7 @@ def resolve_config(repo_path: Path, config_override: Path | None) -> ResolvedCon
     base_classes = models_section.get("base_classes") or None
 
     versions_dir = _resolve_versions_dir(repo_path, alembic_section)
+    baseline_model_paths = _resolve_baseline_models(alembic_section, "alembic.baseline_models")
 
     return ResolvedConfig(
         dsl="alembic",
@@ -182,11 +188,24 @@ def resolve_config(repo_path: Path, config_override: Path | None) -> ResolvedCon
         quiet=quiet,
         extra_trees=extra_trees,
         custom_types=custom_types,
+        baseline_model_paths=baseline_model_paths,
     )
 
 
+def _resolve_baseline_models(alembic_section: dict[str, Any], where: str) -> list[str]:
+    """``alembic.baseline_models``: a list of importable model modules whose
+    declarative bases define the schema that exists before the first
+    migration (for example MLflow's ``initial_models``)."""
+    value = alembic_section.get("baseline_models")
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(isinstance(v, str) and v for v in value):
+        raise ConfigError(f"'{where}' must be a list of module paths")
+    return list(value)
+
+
 def _resolve_custom_types(types_section: dict[str, Any]) -> dict[str, str]:
-    """SPEC-16 R13 (full): parse the top-level ``types:`` mapping into a
+    """Parse the top-level ``types:`` mapping into a
     plain ``dict[str, str]``. Keys are project-local type names as they
     appear in source (e.g. ``JsonBlob``); values are the canonical type
     strings Gravitar normalizes to (e.g. ``json``). Non-string values
@@ -202,7 +221,7 @@ def _resolve_custom_types(types_section: dict[str, Any]) -> dict[str, str]:
 
 
 def _resolve_versions_dir(repo_path: Path, alembic_section: dict[str, Any]) -> Path:
-    """SPEC-16 R10 (full): three ways to resolve the versions dir, in order:
+    """Three ways to resolve the versions dir, in order:
 
     1. ``alembic.versions_dir`` set — no-ini mode (Flask-Migrate style).
        The user points directly at the versions directory; no ini is read.
@@ -228,7 +247,7 @@ def _resolve_versions_dir(repo_path: Path, alembic_section: dict[str, Any]) -> P
 
 
 def _resolve_extra_trees(repo_path: Path, trees_list: list[Any]) -> list[TreeConfig]:
-    """SPEC-16 R10 (full): parse the top-level ``trees:`` list into
+    """Parse the top-level ``trees:`` list into
     TreeConfig instances. Each entry has the same shape as a top-level
     config: ``models``/``alembic`` for Alembic, or ``django`` for Django,
     plus an optional ``name`` for output. Unknown keys inside a tree
@@ -284,6 +303,9 @@ def _resolve_extra_trees(repo_path: Path, trees_list: list[Any]) -> list[TreeCon
                 versions_dir=versions_dir,
                 django_app_path=None,
                 name=name,
+                baseline_model_paths=_resolve_baseline_models(
+                    alembic_section, f"trees[{idx}].alembic.baseline_models"
+                ),
             )
         )
     return resolved
@@ -331,12 +353,12 @@ def _discover_default_model_paths() -> list[str]:
 def _discover_versions_dir(
     repo_path: Path, alembic_config: str, script_location_override: str | None
 ) -> Path:
-    """SPEC-16 Amendment R10 (subset): resolve the versions directory, with
+    """Resolve the versions directory, with
     support for ``%(here)s`` interpolation and non-root ``alembic.ini``.
 
     - ``%(here)s`` expands to the directory containing the ``alembic.ini``
       file (the default ``alembic init`` output on 1.20 uses
-      ``script_location = %(here)s/alembic`` which pre-R10 crashed the run).
+      ``script_location = %(here)s/alembic`` which older crashed the run).
     - A path that resolves outside the repo but exists is accepted (user may
       have the ini pointing to a sibling package); the versions dir is still
       the ``versions/`` subdir of the resolved script_location.
@@ -360,11 +382,18 @@ def _discover_versions_dir(
         parser.read(alembic_config_path)
         script_location = parser.get("alembic", "script_location", fallback="alembic")
         script_path = Path(script_location)
-        if not script_path.is_absolute():
-            # Relative script_location is relative to the ini's directory,
-            # matching Alembic's own behavior — not to the repo root.
-            script_path = alembic_config_path.parent / script_path
-        versions_dir = script_path / "versions"
+        if script_path.is_absolute():
+            versions_dir = script_path / "versions"
+        else:
+            # Alembic resolves a relative script_location against the working
+            # directory it runs from, which is usually the ini's directory but
+            # can be the repo root (an ini kept in a subdirectory and run from
+            # the root). Try the ini's directory first, then the repo root.
+            candidates = [
+                alembic_config_path.parent / script_path / "versions",
+                repo_path / script_path / "versions",
+            ]
+            versions_dir = next((c for c in candidates if c.is_dir()), candidates[0])
 
     if not versions_dir.is_dir():
         # A missing versions/ directory would otherwise parse as an empty migration
@@ -396,6 +425,9 @@ alembic:
   # 'config' and 'script_location'. Useful for Flask-Migrate projects that
   # ship no alembic.ini.
   versions_dir: null
+  # Model modules whose tables exist before the first migration runs, for
+  # projects that call metadata.create_all() and then alembic upgrade.
+  baseline_models: []
 
 checks:
   # Enable/disable individual drift categories (all enabled by default)
@@ -419,7 +451,7 @@ output:
   # Suppress the summary line at the end of text output
   quiet: false
 
-# Optional ProjectUnit multi-tree analysis (SPEC-16 R10). The top-level
+# Optional ProjectUnit multi-tree analysis. The top-level
 # models/alembic/django above still runs as the primary tree; each entry
 # below is analyzed in addition and findings are aggregated. Useful for
 # repos such as CTFd (core + plugins) or Django monorepos (one Django
@@ -431,7 +463,7 @@ output:
 #     alembic:
 #       versions_dir: "plugins/scoring/migrations/versions"
 
-# Optional custom-type aliases (SPEC-16 R13). Pin a project-local type
+# Optional custom-type aliases. Pin a project-local type
 # name (TypeDecorator class or AST reference) to its canonical type
 # string so unmapped custom types stop reading as type_mismatch.
 # types:

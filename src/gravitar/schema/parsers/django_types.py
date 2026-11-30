@@ -68,8 +68,8 @@ def normalize_django_field(field: Any) -> str:
     string (the same vocabulary `types.normalize_type` produces for SQLAlchemy).
 
     Fields with no DB-level type equivalent in Gravitar's Schema (relations —
-    `ForeignKey`, `ManyToManyField`, `OneToOneField` — are Milestone 10
-    Non-goals) and any field type not listed above fall back to
+    `ForeignKey`, `ManyToManyField`, `OneToOneField` — are out of
+    scope) and any field type not listed above fall back to
     ``unknown:<ClassName>``, the same honest, non-crashing fallback
     `types.normalize_type` uses.
     """

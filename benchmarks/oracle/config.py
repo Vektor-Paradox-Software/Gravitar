@@ -1,8 +1,8 @@
-"""SPEC-18 T0: oracle harness configuration loader.
+"""oracle harness configuration loader.
 
 Reads ``benchmarks/manifest.yml``'s ``oracle_units:`` section into
 ``ProjectUnit`` dataclasses. The oracle_units list is the authoritative
-corpus for the Postgres oracle harness; the pre-SPEC-18 ``projects:``
+corpus for the Postgres oracle harness; the older ``projects:``
 list under the same manifest continues to feed the simpler static-oracle
 harness (``benchmarks/run.py``). They're decoupled on purpose: the two
 harnesses answer different questions and shouldn't force the other to
@@ -20,7 +20,7 @@ import yaml
 
 @dataclass(frozen=True)
 class ProjectUnit:
-    """SPEC-18 §3.1 ProjectUnit.
+    """ProjectUnit.
 
     Immutable per-unit record. The harness host NEVER imports project
     code — ``metadata_import`` is a string the per-unit container will
@@ -70,7 +70,7 @@ def _parse_unit(idx: int, entry: dict[str, Any]) -> ProjectUnit:
 def load_oracle_units(manifest_path: Path) -> list[ProjectUnit]:
     """Parse ``oracle_units:`` from the manifest. Returns ``[]`` when
     the key is missing — the simpler ``projects:`` list is still valid
-    without SPEC-18 ever being configured."""
+    without the oracle section ever being configured."""
     if not manifest_path.exists():
         raise FileNotFoundError(f"{manifest_path}: manifest not found")
     data = yaml.safe_load(manifest_path.read_text(encoding="utf-8")) or {}
@@ -84,7 +84,7 @@ def load_oracle_units(manifest_path: Path) -> list[ProjectUnit]:
         if not isinstance(entry, dict):
             raise ValueError(f"{manifest_path}: oracle_units[{idx}] must be a mapping")
         units.append(_parse_unit(idx, cast("dict[str, Any]", entry)))
-    # Deterministic order: SPEC-18 §2.8 — reports sort by
+    # Deterministic order: reports sort by
     # (project, unit, category, table, column); unit order flows from here.
     units.sort(key=lambda u: (u.project, u.unit))
     return units

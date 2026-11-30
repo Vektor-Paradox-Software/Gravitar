@@ -18,8 +18,9 @@ def load_model_schema(package_paths: list[str], base_classes: list[str] | None =
     """Import model packages and extract schema from SQLAlchemy metadata.
 
     Declarative bases are detected structurally — an object with both a `.metadata`
-    (MetaData) and a `.registry` (registry) — rather than by isinstance-checking a
-    specific metaclass. Legacy `declarative_base()` bases and SQLAlchemy 2.0-style
+    (MetaData) and a registry (`.registry`, or SQLModel's `._sa_registry`), rather
+    than by isinstance-checking a specific metaclass. Legacy `declarative_base()` bases
+    and SQLAlchemy 2.0-style
     `DeclarativeBase` subclasses both satisfy this without sharing a common type.
 
     If `base_classes` is given (matching the `.gravitar.yml` `models.base_classes`
@@ -29,12 +30,17 @@ def load_model_schema(package_paths: list[str], base_classes: list[str] | None =
     tables: Schema = {}
     seen_metadata: set[int] = set()
 
+    # Import every package before reading any metadata. Several model modules
+    # often share one declarative base; reading the shared metadata after the
+    # first import alone would miss the tables the later modules register.
+    modules = []
     for package_path in package_paths:
         try:
-            module = importlib.import_module(package_path)
+            modules.append((package_path, importlib.import_module(package_path)))
         except ImportError as e:
             raise ConfigError(f"cannot import models package '{package_path}': {e}") from e
 
+    for package_path, module in modules:
         module_file = getattr(module, "__file__", None) or f"<{package_path}>"
 
         for name in dir(module):
@@ -73,11 +79,21 @@ def load_model_schema(package_paths: list[str], base_classes: list[str] | None =
     return tables
 
 
+def _registry_of(obj: object) -> Registry | None:
+    """The SQLAlchemy registry behind a declarative base. SQLAlchemy bases
+    expose it as ``registry``; SQLModel exposes it as ``_sa_registry``."""
+    for attr in ("registry", "_sa_registry"):
+        value = getattr(obj, attr, None)
+        if isinstance(value, Registry):
+            return value
+    return None
+
+
 def _is_declarative_base(obj: object) -> bool:
     return (
         isinstance(obj, type)
         and isinstance(getattr(obj, "metadata", None), MetaData)
-        and isinstance(getattr(obj, "registry", None), Registry)
+        and _registry_of(obj) is not None
     )
 
 
@@ -89,7 +105,9 @@ def _table_source_locations(base: type) -> dict[str, tuple[str, int | None]]:
     with no line number.
     """
     locations: dict[str, tuple[str, int | None]] = {}
-    registry: Registry = base.registry  # type: ignore[attr-defined]
+    registry = _registry_of(base)
+    if registry is None:
+        return locations
     for mapper in registry.mappers:
         table = mapper.local_table
         if not isinstance(table, SATable):
@@ -102,3 +120,35 @@ def _table_source_locations(base: type) -> dict[str, tuple[str, int | None]]:
         if source_file is not None:
             locations[table.name] = (source_file, line)
     return locations
+
+
+def load_model_tablenames(
+    package_paths: list[str], base_classes: list[str] | None = None
+) -> dict[str, str]:
+    """Map each mapped model class (``"module.ClassName"``) to its table name.
+
+    Lets the migration parser resolve ``ClassName.__tablename__`` references.
+    Uses the same base discovery as :func:`load_model_schema`; the packages are
+    already imported by then, so this does not import anything new.
+    """
+    names: dict[str, str] = {}
+    for package_path in package_paths:
+        try:
+            module = importlib.import_module(package_path)
+        except ImportError:
+            continue
+        for name in dir(module):
+            if base_classes is not None and name not in base_classes:
+                continue
+            obj = getattr(module, name)
+            if not _is_declarative_base(obj):
+                continue
+            registry = _registry_of(obj)
+            if registry is None:
+                continue
+            for mapper in registry.mappers:
+                table = mapper.local_table
+                if isinstance(table, SATable):
+                    cls = mapper.class_
+                    names[f"{cls.__module__}.{cls.__qualname__}"] = table.name
+    return names

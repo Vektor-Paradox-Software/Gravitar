@@ -106,6 +106,6 @@ def test_unrecognized_field_falls_back_to_unknown() -> None:
 
 
 def test_foreign_key_falls_back_to_unknown() -> None:
-    # Relations are a Milestone 10 non-goal (see django_types.py docstring).
+    # Relations are out of scope (see django_types.py docstring).
     result = normalize_django_field(models.ForeignKey("self", on_delete=models.CASCADE))
     assert result == "unknown:ForeignKey"

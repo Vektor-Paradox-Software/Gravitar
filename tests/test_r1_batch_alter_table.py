@@ -1,4 +1,4 @@
-"""SPEC-16 R1: batch_alter_table support.
+"""batch_alter_table support.
 
 Pre-R1, the parser's flat ``ast.walk`` matched calls on the literal
 receiver ``op`` only, so every ``batch_op.add_column(...)`` inside a
@@ -192,7 +192,7 @@ def upgrade() -> None:
 
 
 def test_batch_add_drop_alter_in_one_block(tmp_path: Path) -> None:
-    """SPEC-16 R1 acceptance: one batch block with multiple method calls
+    """acceptance: one batch block with multiple method calls
     must apply all of them, in order."""
     _write(
         tmp_path,

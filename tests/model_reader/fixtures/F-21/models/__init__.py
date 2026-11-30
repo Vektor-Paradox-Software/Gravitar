@@ -1,7 +1,7 @@
-"""SPEC-17 F-21: try/except ImportError fallback.
+"""F-21: try/except ImportError fallback.
 
 The classic SA pattern: prefer the dialect-specific type when
-available, fall back to a generic one. SPEC §5.2 — first binding
+available, fall back to a generic one. The first binding
 wins and the resulting symbol carries ``conditional=True`` so the
 column's table taints accordingly.
 """

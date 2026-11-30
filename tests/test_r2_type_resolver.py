@@ -1,4 +1,4 @@
-"""SPEC-16 Amendment R2 + R13 (subset): type resolver.
+"""+ R13 (subset): type resolver.
 
 The pattern-shaped type-side failures responsible for most non-batch
 false positives seen on real projects:
@@ -143,7 +143,7 @@ def test_unmapped_type_name_still_returns_unknown() -> None:
 
 
 def test_type_decorator_unwraps_to_impl() -> None:
-    """Pre-R13: a project's ``class JSONEncoded(TypeDecorator): impl = JSON``
+    """Previously a project's ``class JSONEncoded(TypeDecorator): impl = JSON``
     resolved to ``unknown:JSONEncoded`` even though its impl was a
     supported type. R13 unwraps one layer."""
 
@@ -196,7 +196,7 @@ def test_column_with_foreign_key_as_second_arg_still_picks_the_type() -> None:
 
 def test_column_with_only_foreign_key_leaves_type_unresolved() -> None:
     """A column with no explicit type AND a ForeignKey leaves the type
-    unresolved (``unknown:missing``) — the SPEC-16 v1.0 ticket's
+    unresolved (``unknown:missing``) — the original
     expectation. Pre-R2 this reported ``unknown:ForeignKey``, which
     looked like a type-mismatch failure instead of an unresolved one."""
     from gravitar.schema.parsers.alembic_parser import _resolve_column_call
@@ -251,3 +251,38 @@ def test_alter_column_with_call_form_type_still_applies() -> None:
     op = _resolve_call(call)
 
     assert op.type == "varchar(200)"
+
+
+# --- Non-literal sizes are unknown, not unbounded ---
+
+
+def test_string_with_non_literal_length_is_unknown() -> None:
+    """``sa.String(length=MAX_LEN)`` with ``MAX_LEN`` imported from another
+    module used to read as bare ``varchar`` and mismatch ``varchar(500)``."""
+    assert normalize_ast_type(_parse("sa.String(length=MAX_LEN)")) == "unknown:String"
+    assert normalize_ast_type(_parse("sa.String(MAX_LEN)")) == "unknown:String"
+
+
+def test_numeric_with_non_literal_precision_is_unknown() -> None:
+    assert normalize_ast_type(_parse("sa.Numeric(P, 2)")) == "unknown:Numeric"
+
+
+def test_literal_sizes_still_resolve() -> None:
+    assert normalize_ast_type(_parse("sa.String(length=50)")) == "varchar(50)"
+    assert normalize_ast_type(_parse("sa.String()")) == "varchar"
+    assert normalize_ast_type(_parse("sa.Numeric(10, 2)")) == "numeric(10,2)"
+
+
+# --- Non-literal Enum members are unknown (release blocker B3) ---
+
+
+def test_enum_with_starred_members_is_unknown() -> None:
+    assert normalize_ast_type(_parse("sa.Enum(*STATUSES, native_enum=False)")) == "unknown:Enum"
+
+
+def test_enum_with_python_enum_class_is_unknown() -> None:
+    assert normalize_ast_type(_parse("sa.Enum(RunStatus)")) == "unknown:Enum"
+
+
+def test_enum_with_literal_members_resolves() -> None:
+    assert normalize_ast_type(_parse('sa.Enum("b", "a", name="s")')) == "enum(a,b)"

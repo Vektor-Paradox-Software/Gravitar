@@ -1,4 +1,4 @@
-"""Benchmark harness entry point. SPEC-16 R0.
+"""Benchmark harness entry point.
 
 Usage:
     python benchmarks/run.py                     # run all projects in manifest.yml
@@ -7,7 +7,7 @@ Usage:
 
 Writes `<out>/<timestamp>/REPORT.md` + one JSON per project. Exits
 non-zero if any FP or FN was not auto-attributable AND not covered by
-`triage.yml` — SPEC §Attribution: no untagged items.
+`triage.yml`: no untagged items.
 """
 
 from __future__ import annotations
@@ -171,7 +171,7 @@ def main() -> int:
         action="store_true",
         help=(
             "Exit 0 even if some FP/FN items were not auto-attributed and had "
-            "no triage.yml entry. SPEC §Attribution forbids this in CI; use "
+            "no triage.yml entry. Never use this in CI; use "
             "it only when authoring the first-ever triage pass."
         ),
     )
@@ -201,7 +201,7 @@ def main() -> int:
     if unattributed and not args.allow_untagged:
         print(
             f"gravitar-benchmarks: {len(unattributed)} untagged FP/FN items — "
-            "add triage.yml entries. SPEC §Attribution: run cannot pass with "
+            "add triage.yml entries. A run cannot pass with "
             "untagged items.",
             file=sys.stderr,
         )

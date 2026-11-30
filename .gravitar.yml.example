@@ -18,6 +18,9 @@ alembic:
   # 'config' and 'script_location'. Useful for Flask-Migrate projects that
   # ship no alembic.ini.
   versions_dir: null
+  # Model modules whose tables exist before the first migration runs, for
+  # projects that call metadata.create_all() and then alembic upgrade.
+  baseline_models: []
 
 checks:
   # Enable/disable individual drift categories (all enabled by default)
@@ -41,7 +44,7 @@ output:
   # Suppress the summary line at the end of text output
   quiet: false
 
-# Optional ProjectUnit multi-tree analysis (SPEC-16 R10). The top-level
+# Optional ProjectUnit multi-tree analysis. The top-level
 # models/alembic/django above still runs as the primary tree; each entry
 # below is analyzed in addition and findings are aggregated. Useful for
 # repos such as CTFd (core + plugins) or Django monorepos (one Django
@@ -53,7 +56,7 @@ output:
 #     alembic:
 #       versions_dir: "plugins/scoring/migrations/versions"
 
-# Optional custom-type aliases (SPEC-16 R13). Pin a project-local type
+# Optional custom-type aliases. Pin a project-local type
 # name (TypeDecorator class or AST reference) to its canonical type
 # string so unmapped custom types stop reading as type_mismatch.
 # types:

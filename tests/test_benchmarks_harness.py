@@ -1,4 +1,4 @@
-"""SPEC-16 R0: tests for the benchmark harness.
+"""tests for the benchmark harness.
 
 Only the harness pieces are tested here — not the real-world corpus
 (that lives under ``benchmarks/corpus/`` and would be covered by a
@@ -200,7 +200,7 @@ def test_untagged_lists_only_fp_fn_without_cause() -> None:
 
 
 def test_classify_oracle_scope_types_false_excludes_type_mismatch() -> None:
-    """SPEC §Type-comparison scope: on SQLite-reflected projects,
+    """scope: on SQLite-reflected projects,
     type_mismatch results are untrustworthy and must not count
     against the FP budget."""
     project = Project(name="t", project_path=Path("/dev/null"), oracle_scope_types=False)
@@ -311,7 +311,7 @@ def test_write_result_json_round_trips(tmp_path: Path) -> None:
 
 
 def test_load_oracle_postgres_raises_not_implemented() -> None:
-    """SPEC §oracle_runner: v1 doesn't ship the postgres runner. The
+    """oracle_runner: v1 doesn't ship the postgres runner. The
     stub must raise NotImplementedError, never a silent empty oracle."""
     import pytest
 
@@ -329,7 +329,7 @@ def test_load_oracle_postgres_raises_not_implemented() -> None:
 
 def test_run_py_against_self_test_corpus_exits_zero(tmp_path: Path) -> None:
     """The committed self-test corpus must pass the harness end-to-end.
-    This is also the acceptance check for SPEC-16 R0's deliverable:
+    This is also the acceptance check for the harness:
     `python benchmarks/run.py` reproduces a passing report."""
     result = subprocess.run(
         [
@@ -353,7 +353,7 @@ def test_run_py_against_self_test_corpus_exits_zero(tmp_path: Path) -> None:
 
 
 def test_run_py_exits_nonzero_when_untagged_items_present(tmp_path: Path) -> None:
-    """SPEC §Attribution: untagged FP/FN must fail the run. Simulate
+    """untagged FP/FN must fail the run. Simulate
     this with a modified manifest that points at a corpus with an
     extra oracle finding Gravitar won't match (FN)."""
     # Build a one-off manifest in tmp_path referring to the real

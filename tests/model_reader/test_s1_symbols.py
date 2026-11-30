@@ -1,7 +1,7 @@
-"""SPEC-17 S1 tests: files + symbols + consts + module_graph.
+"""S1 tests: files + symbols + consts + module_graph.
 
 Tests the AST pre-pass in isolation of the eventual column reader.
-Each test either exercises one shape from §6.2 or asserts the
+Each test either exercises one supported shape or asserts the
 behavior S1 is supposed to produce for a specific fixture (F-18
 through F-23).
 """
@@ -63,7 +63,7 @@ def test_single_module_resolution_without_init_py(tmp_path: Path) -> None:
 
 
 def test_syntax_error_is_isolated_as_parse_error_note(tmp_path: Path) -> None:
-    """SPEC §6.2: a SyntaxError in one file becomes a parse_error
+    """a SyntaxError in one file becomes a parse_error
     note; the rest of the run continues against the remaining files."""
     pkg = tmp_path / "pkg"
     pkg.mkdir()
@@ -133,7 +133,7 @@ def test_type_checking_block_flags_imports(tmp_path: Path) -> None:
 
 
 def test_try_except_import_marks_first_binding_conditional(tmp_path: Path) -> None:
-    """SPEC §5.2: first binding in try/except ImportError wins; it
+    """first binding in try/except ImportError wins; it
     carries conditional=True so downstream notes can taint the
     column."""
     tree = ast.parse(
@@ -202,7 +202,7 @@ def test_plain_import_strips_dotted_prefix(tmp_path: Path) -> None:
 
 
 def test_cycle_detection_breaks_and_emits_note(tmp_path: Path) -> None:
-    """SPEC §6.2 Phase 2: cyclic imports resolve without hanging and
+    """Phase 2: cyclic imports resolve without hanging and
     produce an ``import_cycle`` note."""
     files, _ = collect_model_files([FIXTURES / "F-23"], ["models"])
     graph = build_module_graph(files)
@@ -223,7 +223,7 @@ def test_star_import_expansion_via_literal_all(tmp_path: Path) -> None:
 
 
 def test_star_import_expansion_without_all_returns_none(tmp_path: Path) -> None:
-    """SPEC §5.2 F-20: star-import of a module without ``__all__``
+    """F-20: star-import of a module without ``__all__``
     must NOT auto-resolve. ``expand_star_import`` returns None; the
     caller handles that by emitting a scoped note."""
     files, _ = collect_model_files([FIXTURES / "F-20"], ["models"])
@@ -234,7 +234,7 @@ def test_star_import_expansion_without_all_returns_none(tmp_path: Path) -> None:
 
 
 def test_module_graph_populates_constants_per_module() -> None:
-    """SPEC §6 principle 3: shared constant folder. ``collect_module_
+    """principle 3: shared constant folder. ``collect_module_
     constants`` must agree with the alembic parser's folder."""
     tree = ast.parse("TABLE = 'widgets'\nNUMS = (1, 2, 3)\n")
     consts = collect_module_constants(tree)
@@ -246,7 +246,7 @@ def test_module_graph_populates_constants_per_module() -> None:
 
 
 def test_f18_parses_without_firing_sentinel(tmp_path: Path) -> None:
-    """SPEC-17 §8 pass rule in miniature: parse the booby-trapped
+    """pass rule in miniature: parse the booby-trapped
     fixture WITHOUT the sentinel appearing on disk. ``ast.parse``
     alone never writes files, never opens sockets."""
     import os

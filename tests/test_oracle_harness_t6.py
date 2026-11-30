@@ -1,4 +1,4 @@
-"""SPEC-18 T6 scoring tests. One hand-crafted fixture per §5 edge case.
+"""scoring tests. One hand-crafted fixture per edge case.
 
 Keep these small and deterministic — each test either verifies a
 specific scoring rule or a specific gate decision. If a new edge
@@ -70,7 +70,7 @@ def test_apply_scope_deductions_removes_gravitar_unknown_type() -> None:
 
 
 def test_deduction_taxonomy_matches_spec_section_3_2() -> None:
-    """Guard: SPEC-18 §3.2 lists these categories as "deducted from
+    """Guard: the scoring rules list these categories as "deducted from
     both sides before scoring". If someone narrows the lists without
     editing the spec, this test flags it."""
     assert "add_index" in DEDUCTED_ORACLE_KINDS
@@ -137,11 +137,11 @@ def test_fn_counted_at_derived_tier() -> None:
     assert score.false_negatives.warning == 1
 
 
-# --- Scoring: tainted-table rules (SPEC §5) ---
+# --- Scoring: tainted-table rules ---
 
 
 def test_fp_on_tainted_table_demotes_from_error_to_warning() -> None:
-    """SPEC-18 §5: ``fp_tainted`` is reported but excluded from the
+    """``fp_tainted`` is reported but excluded from the
     error-tier FP count."""
     score = score_unit(
         [],
@@ -155,7 +155,7 @@ def test_fp_on_tainted_table_demotes_from_error_to_warning() -> None:
 
 
 def test_fn_on_tainted_table_not_scored_at_warning_tier() -> None:
-    """SPEC-18 §5: a miss on a tainted table at warning/review tier
+    """a miss on a tainted table at warning/review tier
     is counted as a taint-explained miss (R3 explains it), NOT as a
     warning-tier FN."""
     score = score_unit(
@@ -169,7 +169,7 @@ def test_fn_on_tainted_table_not_scored_at_warning_tier() -> None:
 
 
 def test_fn_on_tainted_table_still_scored_at_error_tier() -> None:
-    """SPEC-18 §5 is explicit: error-tier misses STILL count even
+    """is explicit: error-tier misses STILL count even
     when the table is tainted. Taint demotes but never masks error."""
     score = score_unit(
         [_diff(category="missing_column", table="widgets", column="x")],
@@ -192,7 +192,7 @@ def test_tp_on_tainted_table_counted_as_tp_tainted() -> None:
     assert score.tp_tainted == 1
 
 
-# --- Scoring: agreement (§5 formula) ---
+# --- Scoring: agreement formula ---
 
 
 def test_agreement_overall_jaccard() -> None:
@@ -240,7 +240,7 @@ def test_agreement_empty_sets_is_one() -> None:
     assert score.agreement_overall == 1.0
 
 
-# --- Gate decision (SPEC-16 v1.1 §B) ---
+# --- Gate decision ---
 
 
 def test_gate_passes_on_clean_scores() -> None:
@@ -297,11 +297,11 @@ def test_gate_tightens_at_ga() -> None:
     assert gate.passed is False
 
 
-# --- Deterministic ordering (SPEC §2.8) ---
+# --- Deterministic ordering ---
 
 
 def test_score_as_dict_sorts_categories() -> None:
-    """SPEC-18 §2.8 deterministic ordering: by_category is sorted
+    """deterministic ordering: by_category is sorted
     alphabetically in output so a diff between runs shows only
     genuine changes, not key reorderings."""
     oracle = [

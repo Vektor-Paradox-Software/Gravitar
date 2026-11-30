@@ -47,6 +47,12 @@ Controls where Gravitar finds your migration history.
 | --- | --- | --- | --- |
 | `alembic.config` | `str` | `"alembic.ini"` | Path to `alembic.ini`, relative to the repository root. Read only to extract `script_location`. |
 | `alembic.script_location` | `str \| null` | `null` (read from `alembic.ini`) | Overrides `script_location` directly, skipping `alembic.ini` entirely. The `versions/` subdirectory under this path is what gets parsed. |
+| `alembic.versions_dir` | `str \| null` | `null` | Points directly at the versions directory, relative to the repository root. Overrides `config` and `script_location`. For projects with no `alembic.ini` (Flask-Migrate). |
+| `alembic.baseline_models` | `list[str]` | `[]` | Importable model modules whose tables exist before the first migration. Use it when the project creates its first tables with `metadata.create_all()` and then runs `alembic upgrade`. Gravitar starts the migration replay from those tables instead of an empty schema. |
+
+A relative `script_location` in `alembic.ini` is resolved against the ini's
+directory first and then against the repository root, matching how Alembic
+resolves it from the directory it runs in.
 
 ```yaml
 alembic:
@@ -75,7 +81,7 @@ django:
   app_path: "blog"
 ```
 
-Milestone 10's scope is intentionally bounded: `AddField`, `RemoveField`,
+Django support is intentionally bounded: `AddField`, `RemoveField`,
 `AlterField`, `CreateModel`, `DeleteModel` are recognized (`AddIndex`/
 `RemoveIndex` are recognized but produce no finding — Gravitar's schema has no
 index concept, same as `op.create_index` on the Alembic side); relation fields
@@ -185,15 +191,16 @@ versioned envelope:
 
 ```json
 {
-  "gravitar_version": "0.1.0",
-  "schema_version": 2,
+  "gravitar_version": "0.2.0",
+  "schema_version": 3,
   "status": "drift",
   "summary": {
     "tables_analyzed": 12,
     "columns_analyzed": 78,
     "errors": 1,
     "warnings": 0,
-    "reviews": 0
+    "reviews": 0,
+    "indeterminate": 0
   },
   "coverage": {
     "revisions_total": 7,
@@ -236,9 +243,16 @@ versioned envelope:
 ```
 
 `schema_version` is the compatibility contract for anything parsing this
-output — it only changes on a breaking change to the shape above. `status` is
-one of `"clean"` (no findings), `"drift"` (at least one finding), or
-`"error"` (Gravitar couldn't complete the analysis).
+output. It only changes on a breaking change to the shape above. The JSON
+Schema for each version is in [docs/schema/](schema/); version 3 is current,
+and [docs/schema-migration.md](schema-migration.md) covers moving from 2. `status` is
+one of `"clean"` (no findings and nothing skipped), `"drift"` (at least one
+confirmed error, or warning or review findings with nothing incomplete),
+`"incomplete"` (no confirmed error, but at least one indeterminate finding, a
+skipped migration file, or a migration that adds columns Gravitar could not
+read; warnings may also be present), or `"error"`
+(Gravitar couldn't complete the analysis). `summary.indeterminate` counts
+findings with `kind: "indeterminate"`.
 
 `--strict-coverage` signals incomplete coverage **through the exit code
 (11)**, not through the `status` field: the JSON `status` continues to
@@ -249,9 +263,11 @@ codes table.
 
 Each finding carries:
 
-- `category` / `severity` / `kind` — the tier contract (SPEC-16 R3). `kind` is
-  `"fail"` (counts toward CI failure) or `"review"` (demoted; shown but
-  non-blocking). `demoted_from` is `"error"` / `"warning"` when `kind` was
+- `category` / `severity` / `kind`: the tier contract. `kind` is
+  `"fail"` (counts toward CI failure), `"review"` (demoted; shown but
+  non-blocking), or `"indeterminate"` (Gravitar could not read a migration
+  that may explain the finding, so it is neither confirmed nor ruled out;
+  makes the run exit 11 when nothing is confirmed). `demoted_from` is `"error"` / `"warning"` when `kind` was
   demoted from a higher tier by a scoped `Unresolved` note, else `null`.
 - `confidence` — 0.0 to 1.0.
 - `source` — `{file, line, revision_id}`. For model-side findings `line` is
@@ -261,7 +277,8 @@ Each finding carries:
   weight, detail}` object.
 - `live_verified` — `true` only when `--live-db-url` was passed and the
   finding was corroborated against the real schema.
-- `explaining_notes` — note ids that justify a demotion.
+- `explaining_notes`: note ids that justify a demotion or an indeterminate
+  finding.
 - `finding_id` — a stable hash across repeated runs; feed it to
   `gravitar feedback confirm`/`dismiss`.
 
@@ -278,10 +295,10 @@ failure apart:
 
 ```json
 {
-  "gravitar_version": "0.1.0",
-  "schema_version": 2,
+  "gravitar_version": "0.2.0",
+  "schema_version": 3,
   "status": "error",
-  "summary": { "tables_analyzed": 0, "columns_analyzed": 0, "errors": 0, "warnings": 0, "reviews": 0 },
+  "summary": { "tables_analyzed": 0, "columns_analyzed": 0, "errors": 0, "warnings": 0, "reviews": 0, "indeterminate": 0 },
   "coverage": { "revisions_total": 0, "revisions_fully_resolved": 0, "revisions_partial": 0, "revisions_skipped": 0 },
   "findings": [],
   "notes": [],

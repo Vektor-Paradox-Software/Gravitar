@@ -1,6 +1,6 @@
-"""SPEC-16 Amendment R7 + T4/T5: coverage reporting and exit codes.
+"""+ T4/coverage reporting and exit codes.
 
-T4: every ``gravitar check`` run prints a coverage line, in both text and
+every ``gravitar check`` run prints a coverage line, in both text and
 JSON output. The coverage object exists on every envelope — the earlier
 foundation commit introduced it; this file asserts the T4/T5 behavior
 specifically.
@@ -29,7 +29,7 @@ from gravitar.errors import EXIT_INCOMPLETE, EXIT_SUCCESS
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
-# --- T4: coverage line is always present ---
+# --- coverage line is always present ---
 
 
 def test_coverage_line_appears_on_clean_run() -> None:
@@ -54,14 +54,14 @@ def test_coverage_object_appears_in_json_output() -> None:
     }
 
 
-# --- T5: --strict-coverage flag ---
+# --- --strict-coverage flag ---
 
 
 def test_strict_coverage_fails_a_run_with_parse_error_notes(tmp_path: Path) -> None:
     """A broken migration file (R11 fault isolation) now produces a
-    parse_error note. Default behavior is to keep going (and the exit code
-    reflects actual findings only). --strict-coverage flips that: any note
-    makes the exit incomplete."""
+    parse_error note. The run keeps going and reports the file as skipped.
+    A skipped revision exits incomplete with or without --strict-coverage,
+    so a broken migration never reads as a clean pass."""
     (tmp_path / "models").mkdir()
     (tmp_path / "models" / "__init__.py").write_text("")
     (tmp_path / "alembic.ini").write_text("[alembic]\nscript_location = .\n")
@@ -73,8 +73,8 @@ def test_strict_coverage_fails_a_run_with_parse_error_notes(tmp_path: Path) -> N
         main, ["check", str(tmp_path), "--no-color", "--strict-coverage"]
     )
 
-    assert without_strict.exit_code == EXIT_SUCCESS  # R11: run continues
-    assert with_strict.exit_code == EXIT_INCOMPLETE  # T5: incomplete coverage fails CI
+    assert without_strict.exit_code == EXIT_INCOMPLETE  # skipped revision
+    assert with_strict.exit_code == EXIT_INCOMPLETE  # incomplete coverage fails CI
 
 
 def test_strict_coverage_leaves_clean_fully_resolved_runs_alone() -> None:
@@ -103,8 +103,15 @@ def test_strict_coverage_still_lets_drift_exit_as_drift(tmp_path: Path) -> None:
     )
     (tmp_path / "alembic.ini").write_text("[alembic]\nscript_location = .\n")
     (tmp_path / "versions").mkdir()
-    # No migration for widgets → missing_table error. Plus a broken file
-    # that produces a parse_error note.
+    # widgets.id is a String in the migration and an Integer in the model:
+    # a confirmed type mismatch the broken file cannot explain. Plus a broken
+    # file that produces a parse_error note.
+    (tmp_path / "versions" / "0000_widgets.py").write_text(
+        "from alembic import op\nimport sqlalchemy as sa\n"
+        'revision = "0000"\ndown_revision = None\n'
+        "def upgrade():\n"
+        '    op.create_table("widgets", sa.Column("id", sa.String(10), primary_key=True))\n'
+    )
     (tmp_path / "versions" / "0001_broken.py").write_text("def upgrade(:\n    pass\n")
 
     result = CliRunner().invoke(main, ["check", str(tmp_path), "--no-color", "--strict-coverage"])

@@ -1,4 +1,4 @@
-"""SPEC-16 Amendment R13 (full): config ``types:`` mapping.
+"""config ``types:`` mapping.
 
 Projects routinely ship their own column types — Airflow's ``ExtendedJSON``,
 MLflow's ``JsonBlob``, every SaaS codebase's ``PasswordHash`` or
@@ -242,7 +242,7 @@ def test_cli_without_types_map_shows_type_mismatch(tmp_path: Path) -> None:
     setup surfaces a drift finding on the data column — so the test
     above (with the pin) is actually exercising the R13 fix.
 
-    Note: ``unknown_type`` is warning-tier (Decision #1), so a bare
+    Note: ``unknown_type`` is warning-tier, so a bare
     exit code check isn't sufficient; use JSON output to see findings.
     """
     import json

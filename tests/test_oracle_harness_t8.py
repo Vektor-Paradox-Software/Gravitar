@@ -1,4 +1,4 @@
-"""SPEC-18 T8 tests: hard-seed mutations.
+"""tests: hard-seed mutations.
 
 Covers the scanner (finds targetable ops), the planner (deterministic
 shape + target selection), and each shape's applier (the rewrite

@@ -1,4 +1,4 @@
-"""SPEC-16 Amendment R14 (remainder): baseline/ratchet mode + --show-all.
+"""baseline/ratchet mode + --show-all.
 
 A baseline is a snapshot of the finding ids present at a known-good
 point in time. Each later `gravitar check` compares against it:

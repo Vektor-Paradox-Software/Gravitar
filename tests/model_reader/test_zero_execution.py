@@ -1,4 +1,4 @@
-"""SPEC-17 §8: zero-execution guarantee for the static model reader.
+"""zero-execution guarantee for the static model reader.
 
 Installs ``sys.addaudithook`` and fails if the reader triggers any of
 the audited events on fixture files: import, exec, compile-of-source,
@@ -29,7 +29,7 @@ class _AuditRecorder:
     before invoking the code under test; events accumulate in
     ``self.events``.
 
-    SPEC-17 §8 says to audit import/exec/compile/os.system/subprocess/
+    says to audit import/exec/compile/os.system/subprocess/
     socket.connect. ``compile`` fires for ``ast.parse`` too — the
     static reader's bread and butter — so we don't watch it. ``exec``
     fires when CPython actually runs module-level code (as part of
@@ -105,7 +105,7 @@ def test_audit_hook_catches_import_of_a_module_in_scope(tmp_path: Path) -> None:
 
 
 def test_reader_fires_no_watched_events_on_booby_trapped_fixture(tmp_path: Path) -> None:
-    """SPEC-17 §8 pass rule. The static reader runs ``ast.parse`` on
+    """pass rule. The static reader runs ``ast.parse`` on
     the booby-trapped fixture but NEVER exec's it — the audit hook
     sees no watched events from fixture code."""
     import os

@@ -1,6 +1,6 @@
-"""SPEC-17 F-07: Mapped[PyEnum] uses MEMBER NAMES, not values.
+"""F-07: Mapped[PyEnum] uses MEMBER NAMES, not values.
 
-The SA 2.1 semantic the SPEC-17 Section 4 table pins: ``Color.RED =
+The SA 2.1 semantic the type table pins: ``Color.RED =
 "r"`` resolves to ``enum(RED, GREEN, BLUE)``, not ``enum(r, g, b)``.
 Also Mapped[Literal[...]] which resolves from literal values.
 """

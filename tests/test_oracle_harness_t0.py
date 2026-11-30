@@ -1,4 +1,4 @@
-"""SPEC-18 T0 tests: harness skeleton.
+"""tests: harness skeleton.
 
 Everything here can run without Docker/Postgres — T0 is the config +
 CLI + empty-summary layer. T1 (`pg.py` + container lifecycle) adds the
@@ -30,7 +30,7 @@ def _write_manifest(path: Path, body: str) -> None:
 
 def test_load_oracle_units_returns_empty_when_section_missing(tmp_path: Path) -> None:
     """A manifest with no ``oracle_units:`` key is valid — the simpler
-    projects: harness can still be configured without SPEC-18."""
+    projects: harness can still be configured without the oracle section."""
     manifest = tmp_path / "manifest.yml"
     _write_manifest(manifest, "projects: []\n")
 
@@ -61,7 +61,7 @@ def test_load_oracle_units_parses_single_entry(tmp_path: Path) -> None:
 
 
 def test_load_oracle_units_rejects_missing_required_keys(tmp_path: Path) -> None:
-    """SPEC-18 §3.1 ProjectUnit has required fields; a half-formed entry
+    """ProjectUnit has required fields; a half-formed entry
     must stop the run with the missing keys named, not fall through."""
     manifest = tmp_path / "manifest.yml"
     _write_manifest(
@@ -76,7 +76,7 @@ def test_load_oracle_units_rejects_missing_required_keys(tmp_path: Path) -> None
 
 
 def test_load_oracle_units_sorts_deterministically(tmp_path: Path) -> None:
-    """SPEC-18 §2.8 deterministic ordering: units sort by (project, unit)
+    """deterministic ordering: units sort by (project, unit)
     regardless of their order in the manifest."""
     manifest = tmp_path / "manifest.yml"
     _write_manifest(
@@ -128,7 +128,7 @@ def _unit(project: str = "p", unit: str = "u") -> ProjectUnit:
 def test_empty_summary_shape_has_section_8_keys() -> None:
     summary = empty_summary([_unit()], run_id="r1")
 
-    # Section 8 top-level keys.
+    # Summary top-level keys.
     assert set(summary.keys()) >= {
         "run_id",
         "gravitar_commit",
@@ -143,7 +143,7 @@ def test_empty_summary_shape_has_section_8_keys() -> None:
 
 
 def test_empty_summary_marks_every_unit_unrunnable_in_t0() -> None:
-    """SPEC-18 T0 scope: the oracle isn't implemented yet, so every
+    """scope: the oracle isn't implemented yet, so every
     unit must be flagged ``unrunnable`` with a clear reason — never
     silently empty."""
     summary = empty_summary([_unit(), _unit(project="other")], run_id="r2")
@@ -153,7 +153,7 @@ def test_empty_summary_marks_every_unit_unrunnable_in_t0() -> None:
 
 
 def test_write_summary_produces_sorted_keys(tmp_path: Path) -> None:
-    """SPEC-18 §10 reproducibility: two writes of the same input must
+    """reproducibility: two writes of the same input must
     be byte-identical. Sort order enforces that at the write layer."""
     summary = empty_summary([_unit()], run_id="r3")
 
@@ -222,7 +222,7 @@ def test_cli_run_writes_summary(tmp_path: Path) -> None:
 
 
 def test_cli_run_is_byte_deterministic(tmp_path: Path) -> None:
-    """SPEC-18 §10: two runs with the same inputs produce byte-identical
+    """two runs with the same inputs produce byte-identical
     summary.json. Deterministic time via explicit --run-id."""
     manifest = tmp_path / "manifest.yml"
     _write_manifest(
@@ -264,7 +264,7 @@ def test_cli_run_is_byte_deterministic(tmp_path: Path) -> None:
 
 
 def test_cli_run_as_module_from_shell() -> None:
-    """SPEC-18 §16: `python -m benchmarks.oracle list` is the canonical
+    """`python -m benchmarks.oracle list` is the canonical
     invocation. Exercise it end-to-end through subprocess to confirm
     the __main__.py wiring works."""
     result = subprocess.run(

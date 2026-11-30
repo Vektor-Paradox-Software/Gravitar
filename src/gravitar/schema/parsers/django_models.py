@@ -1,7 +1,6 @@
 """Django declarative-model introspection (ModelSchema builder), mirroring
-`schema/models.py`'s role for SQLAlchemy models. Not formalized by SPEC-
-GENERALIZATION-ENGINE.md Section 4 (which only generalizes the migration-
-parsing side) but required for `gravitar check` to run end-to-end against a
+`schema/models.py`'s role for SQLAlchemy models. It is
+required for `gravitar check` to run end-to-end against a
 Django project at all — there's no drift to detect without a model-side
 schema to compare against. Scoped identically to the migration side: a single
 app, the field types `django_types.py` recognizes, no custom-field

@@ -1,11 +1,11 @@
-"""feedback.sqlite read/write.
+"""Feedback.sqlite read/write.
 
 Local-first: one SQLite file per repo at `<repo>/.gravitar/feedback.sqlite`,
 gitignored by default, no network calls. Reading never creates the file —
 `sqlite3.connect()` would otherwise create it lazily even for a read-only
 lookup — so a plain `gravitar check` never leaves a stray file behind in a repo
-nobody has run `gravitar feedback` in yet (Section 5: "missing... never blocks
-a run"). Only `record_outcome` (used by `gravitar feedback confirm`/`dismiss`)
+nobody has run `gravitar feedback` in yet (a missing store never blocks
+a run). Only `record_outcome` (used by `gravitar feedback confirm`/`dismiss`)
 creates `.gravitar/` and the database.
 """
 
@@ -55,9 +55,9 @@ def record_outcome(db_path: Path, finding_id: str, pattern_id: str, verdict: str
 
 
 def pattern_counts(db_path: Path) -> dict[str, tuple[int, int]]:
-    """pattern_id -> (confirm_count, dismiss_count).
+    """Pattern_id -> (confirm_count, dismiss_count).
 
-    A missing or corrupt database isn't an error (Section 5) — it's read as "no
+    A missing or corrupt database isn't an error — it's read as "no
     feedback recorded yet" for every pattern.
     """
     if not db_path.exists():

@@ -10,6 +10,7 @@ from gravitar.errors import (
     EXIT_ANALYSIS_ERROR,
     EXIT_CONFIG_ERROR,
     EXIT_DRIFT,
+    EXIT_INCOMPLETE,
     EXIT_SUCCESS,
     EXIT_WARNINGS_ONLY,
 )
@@ -100,8 +101,8 @@ def test_check_no_color_has_no_ansi_codes() -> None:
 
 
 def test_check_model_import_error_exits_analysis_error(tmp_path: Path) -> None:
-    """An exception during import other than ImportError (Section 5 gives this its
-    full treatment in Milestone 5) must still fail closed, not crash."""
+    """An exception during import other than ImportError (handled in
+    full elsewhere) must still fail closed, not crash."""
     (tmp_path / "models").mkdir()
     (tmp_path / "models" / "__init__.py").write_text("raise RuntimeError('boom')\n")
     (tmp_path / "alembic.ini").write_text("[alembic]\nscript_location = .\n")
@@ -128,12 +129,13 @@ def test_check_invalid_migration_syntax_surfaces_as_a_parse_error_note(tmp_path:
 
     result = CliRunner().invoke(main, ["check", str(tmp_path), "--no-color"])
 
-    # Run completed — exit code is "clean" today (R7 will revisit per T5).
-    assert result.exit_code == EXIT_SUCCESS
+    # Run completed, but a skipped revision means the history was only
+    # partly analyzed, so the run must not pass as clean.
+    assert result.exit_code == EXIT_INCOMPLETE
     # The failure is still visible — surfaced as a parse_error note, not hidden.
     assert "0001_broken.py" in result.output
     assert "parse_error" in result.output
-    # Coverage reports the file as skipped (T4).
+    # Coverage reports the file as skipped.
     assert "1 skipped" in result.output
 
 
@@ -179,7 +181,7 @@ def test_check_unknown_type_with_warnings_as_nonzero_exits_ten() -> None:
 
 
 def test_check_inert_dml_in_raw_sql_fixture_produces_no_finding() -> None:
-    """SPEC-16 amendment R12: ``op.execute("UPDATE ...")`` is DML — classified
+    """``op.execute("UPDATE ...")`` is DML — classified
     as inert, no finding emitted. Pre-R12 this fixture produced a broken_chain
     warning with ``any table may be affected`` noise."""
     result = CliRunner().invoke(main, ["check", str(FIXTURES / "raw_sql"), "--no-color"])
@@ -219,7 +221,7 @@ def test_check_exclude_tables_via_gravitar_yml(tmp_path: Path) -> None:
     )
     (tmp_path / "alembic.ini").write_text("[alembic]\nscript_location = .\n")
     (tmp_path / "versions").mkdir()
-    # SPEC-16 R10: a non-empty versions dir is required (zero revisions is
+    # a non-empty versions dir is required (zero revisions is
     # a tool error). A minimal no-op revision keeps this test's intent
     # (exclude tmp_* so no drift reported) while satisfying the gate.
     (tmp_path / "versions" / "0001_empty.py").write_text(_minimal_revision())
@@ -275,7 +277,7 @@ def test_check_config_error_as_json(tmp_path: Path) -> None:
     assert result.exit_code == EXIT_CONFIG_ERROR
     payload = json.loads(result.output)
     assert payload["status"] == "error"
-    assert payload["schema_version"] == 2
+    assert payload["schema_version"] == 3
     assert payload["error"]
     assert payload["findings"] == []
 
@@ -291,9 +293,9 @@ def test_check_invalid_migration_syntax_surfaces_in_json(tmp_path: Path) -> None
 
     result = CliRunner().invoke(main, ["check", str(tmp_path), "--format", "json"])
 
-    assert result.exit_code == EXIT_SUCCESS
+    assert result.exit_code == EXIT_INCOMPLETE  # skipped revision: incomplete
     payload = json.loads(result.output)
-    assert payload["status"] == "clean"
+    assert payload["status"] == "incomplete"  # never "clean" with a skipped revision
     assert len(payload["notes"]) == 1
     assert payload["notes"][0]["reason"] == "parse_error"
     assert "0001_broken.py" in payload["notes"][0]["source"]["file"]
@@ -405,14 +407,14 @@ def test_feedback_confirm_then_check_raises_confidence_for_that_pattern(tmp_path
 
 # --- --live-db-url ---
 #
-# Commit checkpoint: absent, output is byte-for-byte unchanged from
-# pre-Milestone-11 behavior (already proven by every fixture test above, none
-# of which pass the flag) — these add the flag's own behavior on top.
+# Without the flag, output is byte-for-byte unchanged (already proven by
+# every fixture test above, none of which pass the flag); these add the
+# flag's own behavior on top.
 
 
-def test_live_db_url_absent_matches_the_pre_milestone_11_golden_file() -> None:
-    """The exact same golden file test_output.py checks — proof this milestone
-    changed nothing about default (no-flag) text output."""
+def test_live_db_url_absent_matches_the_default_golden_file() -> None:
+    """The exact same golden file test_output.py checks: proof the flag
+    changes nothing about default (no-flag) text output."""
     result = CliRunner().invoke(main, ["check", str(FIXTURES / "unknown_type"), "--no-color"])
 
     golden = (FIXTURES / "unknown_type" / "expected_output.txt").read_text(encoding="utf-8")

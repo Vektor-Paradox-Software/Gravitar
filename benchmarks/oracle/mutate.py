@@ -1,13 +1,13 @@
-"""SPEC-18 §6 seeded drift mutations.
+"""seeded drift mutations.
 
 Two buckets:
 
-- **Mainline (§6.1)**: for each unit, apply N=10 model-side mutations
+- **Mainline**: for each unit, apply N=10 model-side mutations
   one at a time to a copy of the project source. After each mutation,
   re-run both oracles against the mutated models and run Gravitar.
   This is a RECALL measurement — did Gravitar catch the planted drift?
 
-- **Hard-seeds (§6.2)**: AST-rewrite one existing resolved migration
+- **Hard-seeds**: AST-rewrite one existing resolved migration
   op into an equivalent op inside a batch block / loop / helper /
   RunSQL, plant the matching model-side drift. Measures recall when
   the drift resolution requires surviving the hard-case code paths.
@@ -25,7 +25,7 @@ Mutation types (equal weight; chosen by a seeded RNG):
 
 Seed: ``blake2b((project, unit, "mainline", trial_index),
 digest_size=8)`` — so a trial is reproducible without storing every
-input (SPEC §2.8).
+input.
 """
 
 from __future__ import annotations
@@ -126,7 +126,7 @@ class ModelClass:
 
 
 def _seed_bytes(project: str, unit: str, bucket: str, trial_index: int) -> bytes:
-    """SPEC §2.8: blake2b((project, unit, bucket, trial_index),
+    """blake2b((project, unit, bucket, trial_index),
     digest_size=8)."""
     key = f"{project}|{unit}|{bucket}|{trial_index}".encode()
     return hashlib.blake2b(key, digest_size=8).digest()
@@ -152,7 +152,7 @@ def discover_model_classes(path: Path) -> list[ModelClass]:
     bodies exist to target and (b) which attribute names they define
     so it can drop/rename/retype one at random.
 
-    This is SPEC-18 T7's own narrow reader; the SPEC-17 static reader
+    This is the mutation runner's own narrow reader; the static reader
     is overkill here (we don't need types or nullability resolution,
     just names).
     """
@@ -258,7 +258,7 @@ class MutationApplyError(RuntimeError):
     """Raised when a planned mutation can't be applied to the file.
 
     The harness turns this into an ``unrunnable`` trial result rather
-    than a silent skip — SPEC §2.7 (fail noisy, not clean)."""
+    than a silent skip (fail noisy, not clean)."""
 
 
 def apply_mutation(mutation: Mutation, model_file: Path) -> None:
@@ -492,7 +492,7 @@ def plan_trials(
     count: int = 10,
     bucket: str = "mainline",
 ) -> list[TrialSpec]:
-    """SPEC §6.1: N=10 mutations per unit by default; one trial per
+    """N=10 mutations per unit by default; one trial per
     mutation. Each trial is a self-contained ``TrialSpec`` with its
     own seeded RNG so a reviewer can replay just one trial from its
     index."""

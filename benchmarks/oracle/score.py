@@ -1,4 +1,4 @@
-"""SPEC-18 §5 scoring. One source of truth for every metric in the
+"""scoring. One source of truth for every metric in the
 report; no downstream re-derivation.
 
 For a unit, after scope deductions on both sides:
@@ -31,7 +31,7 @@ Tier = Literal["error", "warning", "review"]
 
 
 def _finding_tier(finding: dict[str, Any]) -> Tier:
-    """SPEC-16 R3: ``kind == 'review'`` beats severity; otherwise the
+    """``kind == 'review'`` beats severity; otherwise the
     severity ('error'/'warning') IS the tier."""
     if finding.get("kind") == "review":
         return "review"
@@ -51,7 +51,7 @@ def _key(entry: dict[str, Any]) -> tuple[str, str | None, str | None]:
 
 @dataclass
 class TierCounts:
-    """SPEC-16 v1.1 §B tier gate numbers per unit."""
+    """Tier gate numbers per unit."""
 
     error: int = 0
     warning: int = 0
@@ -67,7 +67,7 @@ class TierCounts:
 
 @dataclass
 class UnitScore:
-    """SPEC-18 §5 outputs for one unit. ``agreement_by_category`` is
+    """outputs for one unit. ``agreement_by_category`` is
     the per-category Jaccard; ``agreement_overall`` is the single
     Jaccard across all categories combined."""
 
@@ -103,7 +103,7 @@ class UnitScore:
 
 
 def _oracle_fn_tier(diff: dict[str, Any], tainted_tables: set[str]) -> Tier:
-    """SPEC-18 §5 edge case: a miss on a tainted table is NOT scored
+    """edge case: a miss on a tainted table is NOT scored
     as warning/review-tier FN (R3 taint explains it), but IS still FN
     at error tier.
 
@@ -125,7 +125,7 @@ def score_unit(
     *,
     tainted_tables: set[str] | None = None,
 ) -> UnitScore:
-    """SPEC-18 §5 scoring for one unit. Inputs are post-scope-deduction
+    """scoring for one unit. Inputs are post-scope-deduction
     sets (apply ``scope.apply_scope_deductions`` first).
 
     ``tainted_tables`` is from Gravitar's own coverage output; a diff
@@ -159,7 +159,7 @@ def score_unit(
         else:
             tier = _finding_tier(finding)
             if is_tainted:
-                # SPEC-18 §5: fp_tainted is reported but excluded from
+                # fp_tainted is reported but excluded from
                 # the error-tier FP count (R3 taint demotes the
                 # finding's severity for scoring purposes).
                 score.fp_tainted += 1
@@ -180,7 +180,7 @@ def score_unit(
         table = key[1]
         tier = _oracle_fn_tier(diff, tainted)
         if table and table in tainted and tier != "error":
-            # SPEC-18 §5: not scored as warning/review FN; still
+            # not scored as warning/review FN; still
             # counted in taint_explained_misses for the report.
             score.taint_explained_misses += 1
             continue
@@ -206,12 +206,12 @@ def score_unit(
     return score
 
 
-# --- Gate roll-up (SPEC-16 v1.1 §B tier gate; feeds gate.json) ---
+# --- Gate roll-up ---
 
 
 @dataclass
 class GateDecision:
-    """SPEC-18 §8 gate_decision line, derived from per-unit scores."""
+    """gate_decision line, derived from per-unit scores."""
 
     passed: bool
     first_failure: str | None
@@ -235,7 +235,7 @@ def decide_gate(
     pre_1_0: bool = True,
     warning_fp_rate_cap: float = 0.10,
 ) -> GateDecision:
-    """SPEC-16 v1.1 §B gate: at pre-1.0, ≤1 error-FP total across the
+    """Gate: at pre-1.0, ≤1 error-FP total across the
     corpus; at GA, 0. Warning-FP rate ≤ 10%. First failure is reported
     for CI consumers reading ``gate.json``.
 
@@ -244,7 +244,7 @@ def decide_gate(
     error_fp_total = sum(s.false_positives.error for s in scores)
     error_fp_cap = 1 if pre_1_0 else 0
     warning_fps = sum(s.false_positives.warning for s in scores)
-    # §B says "effective-FP rate" with a minimum pattern count of 10
+    # The gate says "effective-FP rate" with a minimum pattern count of 10
     # occurrences; a per-unit score can't know the pattern count, so
     # the rate here is total-warning-FPs / total-oracle-set. Downstream
     # tooling can re-aggregate from fp_items if a stricter pattern

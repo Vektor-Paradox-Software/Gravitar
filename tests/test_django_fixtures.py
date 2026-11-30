@@ -96,7 +96,7 @@ def test_orphaned_column_django_fixture() -> None:
 def test_unknown_type_django_fixture() -> None:
     code, payload = _run_check("unknown_type")
 
-    # SPEC-16 Amendment Decision #1: unknown_type exits per its severity tier
+    # unknown_type exits per its severity tier
     # (warning → exit 0), no longer forced to exit 1.
     assert code == 0
     finding = payload["findings"][0]
@@ -120,4 +120,4 @@ def test_django_findings_have_the_same_shape_as_alembic_findings(fixture_name: s
     assert finding["evidence"]
     assert finding["source"]["file"]
     assert "finding_id" in finding
-    assert payload["schema_version"] == 2
+    assert payload["schema_version"] == 3

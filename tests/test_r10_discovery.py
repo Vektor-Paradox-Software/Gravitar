@@ -1,4 +1,4 @@
-"""SPEC-16 Amendment R10 (subset): discovery improvements.
+"""(subset): discovery improvements.
 
 Three scenarios that pre-R10 caused silent or loud
 failures on the pinned corpus:
@@ -74,6 +74,23 @@ def test_non_root_alembic_ini_resolves_relative_script_location(tmp_path: Path) 
     (tmp_path / "backend" / "alembic" / "versions").mkdir(parents=True)
     (tmp_path / "backend" / "alembic" / "versions" / "0001.py").write_text(_revision("0001"))
     (tmp_path / ".gravitar.yml").write_text("alembic:\n  config: 'backend/alembic.ini'\n")
+
+    result = CliRunner().invoke(main, ["check", str(tmp_path), "--no-color"])
+
+    assert result.exit_code == EXIT_SUCCESS, result.output
+    assert "no drift detected" in result.output
+
+
+def test_nested_ini_with_repo_root_relative_script_location(tmp_path: Path) -> None:
+    """MLflow layout: ``pkg/db_migrations/alembic.ini`` names
+    ``script_location = pkg/db_migrations``, a path relative to the repo
+    root (where Alembic is run from), not to the ini's directory."""
+    _empty_models(tmp_path)
+    mig = tmp_path / "pkg" / "db_migrations"
+    (mig / "versions").mkdir(parents=True)
+    (mig / "alembic.ini").write_text("[alembic]\nscript_location = pkg/db_migrations\n")
+    (mig / "versions" / "0001.py").write_text(_revision("0001"))
+    (tmp_path / ".gravitar.yml").write_text("alembic:\n  config: 'pkg/db_migrations/alembic.ini'\n")
 
     result = CliRunner().invoke(main, ["check", str(tmp_path), "--no-color"])
 

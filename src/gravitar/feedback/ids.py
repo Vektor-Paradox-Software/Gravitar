@@ -50,14 +50,14 @@ def pattern_id(finding: DriftFinding) -> str:
     ``ast:<category>:partial`` — so dismissing noisy partial-resolution
     findings (ones demoted to review because of taint) doesn't bleed into
     the reliability track for fully-resolved findings of the same
-    category. Pre-G4, dismissing one ``type_mismatch`` partial would
+    category. Without it, dismissing one ``type_mismatch`` partial would
     lower reliability for *every* ``type_mismatch``, including real,
-    fully-resolved ones — exactly the auto-demotion hazard T7 names.
+    fully-resolved ones — the auto-demotion hazard.
     sql_pattern_match ids stay unchanged: a matched SQL signature's
     quality is already encoded in which pattern matched.
     """
     for entry in finding["evidence"]:
         if entry["signal"] == "sql_pattern_match":
             return entry["detail"]
-    resolution = "partial" if finding["kind"] == "review" else "resolved"
+    resolution = "partial" if finding["kind"] in ("review", "indeterminate") else "resolved"
     return f"ast:{finding['category']}:{resolution}"

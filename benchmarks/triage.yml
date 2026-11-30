@@ -1,5 +1,5 @@
 # Human-assigned cause tags for benchmark FP/FN items that the
-# harness's auto-attribution couldn't resolve. SPEC-16 R0 §Attribution:
+# harness's auto-attribution couldn't resolve. Attribution:
 # `python benchmarks/run.py` exits non-zero if any FP/FN here is
 # missing a `cause` tag.
 #
@@ -18,7 +18,7 @@ entries: {}
 #   entries:
 #     airflow|fp_error|type_mismatch|dag_run|conf:
 #       cause: custom_type
-#       note: "ExtendedJSON — SPEC-16 R13 custom_types pin needed"
+#       note: "ExtendedJSON, custom_types pin needed"
 #     mlflow|fn|missing_column|runs|lifecycle_stage:
 #       cause: batch_op
 #       note: "inside a batch_alter_table pre-R1 the walker missed"

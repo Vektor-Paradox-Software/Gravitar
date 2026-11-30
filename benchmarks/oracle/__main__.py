@@ -1,4 +1,4 @@
-"""Entrypoint for ``python -m benchmarks.oracle``. SPEC-18 §16."""
+"""Entrypoint for ``python -m benchmarks.oracle``."""
 
 from __future__ import annotations
 

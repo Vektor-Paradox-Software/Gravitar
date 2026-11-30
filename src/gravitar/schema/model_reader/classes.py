@@ -1,7 +1,7 @@
-"""SPEC-17 S2 §6 Phase 4-5: class graph, MRO, mapped-class identification.
+"""Class graph, MRO, mapped-class identification.
 
 Builds a cross-module ``ClassGraph`` over the already-parsed
-``ModuleGraph`` from S1. For each class the reader needs to know:
+``ModuleGraph``. For each class the reader needs to know:
 
 - its bases, resolved through the module's symbol table (what name
   points at what class in which file);
@@ -9,10 +9,10 @@ Builds a cross-module ``ClassGraph`` over the already-parsed
   Python attribute precedence);
 - whether its MRO reaches a recognized declarative base — i.e.
   whether it's a *mapped* class;
-- whether an external base is involved (SPEC §5.3 S3: scoped note);
+- whether an external base is involved;
 - whether it's ``__abstract__``.
 
-No column reading yet — that lands in S3 and consumes this graph.
+Columns are read separately (``columns.py``), using this graph.
 """
 
 from __future__ import annotations
@@ -57,7 +57,7 @@ _DECLARATIVE_BASE_CLASSES: frozenset[str] = frozenset(
 
 #: SA/stdlib base classes that are *known* columnless — a mixin
 #: that extends them doesn't contribute columns, so a class with
-#: these as external bases does NOT need a scoped note (SPEC §5.3).
+#: these as external bases does NOT need a scoped note.
 _KNOWN_COLUMNLESS: frozenset[str] = frozenset(
     {
         "object",
@@ -85,7 +85,7 @@ class BaseRef:
 
 @dataclass
 class ClassInfo:
-    """SPEC-17 §6.1 ClassInfo (S2 subset: no body yet; S3 adds it)."""
+    """ClassInfo."""
 
     qualname: str  # module.ClassName
     module: str
@@ -139,7 +139,7 @@ def build_class_graph(module_graph: ModuleGraph) -> ClassGraph:
     # Phase 4: C3 linearization for MRO.
     _compute_mros(graph)
     # Phase 5: emit scoped notes for abstract / external-base cases
-    #          that will matter when S3 produces findings.
+    #          that matter for the findings on those tables.
     _emit_notes(module_graph, graph)
     return graph
 
@@ -168,7 +168,7 @@ def _collect_classes(module_graph: ModuleGraph, graph: ClassGraph) -> None:
 
 
 def _parse_once(path: Path) -> ast.Module | None:
-    """Re-parse a model file. S1 already parsed everything once, but
+    """Re-parse a model file. The module graph already parsed everything once, but
     the ``ModuleSyms`` doesn't retain the AST (keeps the memory
     footprint small). For a cross-check pass, re-parsing is cheap and
     keeps the public API simple. ``files._parse_file`` is the
@@ -302,7 +302,7 @@ def _resolve_single_base(base: BaseRef, syms: ModuleSyms, graph: ClassGraph) -> 
 def _mark_mapped(graph: ClassGraph) -> None:
     """BFS from each class through its bases. A class is mapped if
     the walk reaches a declarative-base ref. Also sets ``external_base``
-    along the way for SPEC §5.3 note emission."""
+    along the way for note emission."""
     for info in graph.classes.values():
         visited: set[str] = set()
         queue: list[ClassInfo] = [info]
@@ -342,7 +342,7 @@ def _compute_mros(graph: ClassGraph) -> None:
         try:
             info.mro = _c3_linearize(info, graph)
         except _LinearizationError:
-            info.mro = None  # S3 can emit a scoped note then
+            info.mro = None  # a scoped note can be emitted then
 
 
 class _LinearizationError(RuntimeError):
@@ -403,9 +403,9 @@ def _c3_linearize(info: ClassInfo, graph: ClassGraph) -> list[str]:
 
 
 def _emit_notes(module_graph: ModuleGraph, graph: ClassGraph) -> None:
-    """SPEC §5.3: a mapped class with an external (not-known-columnless)
+    """A mapped class with an external (not-known-columnless)
     base can't be fully resolved — the external base may contribute
-    columns we can't see. Emit a scoped note so S3's findings on this
+    columns we can't see. Emit a scoped note so findings on this
     table carry taint."""
     for info in graph.classes.values():
         if not info.mapped:
@@ -419,6 +419,6 @@ def _emit_notes(module_graph: ModuleGraph, graph: ClassGraph) -> None:
                 "external_call",
                 f"class {info.class_name!r} has an external base that may add columns",
                 SourceLocation(file=source_file, line=info.line, revision_id=None),
-                tables=None,  # table name resolution is S4; scope by class hint
+                tables=None,  # table names are not resolved here; scope by class hint
             )
         )

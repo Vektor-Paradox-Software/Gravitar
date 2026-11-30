@@ -1,4 +1,4 @@
-"""Classify a Gravitar run against an oracle. SPEC-16 R0.
+"""Classify a Gravitar run against an oracle.
 
 Takes:
 - Gravitar's JSON envelope (from ``gravitar check --format json``)
@@ -8,8 +8,8 @@ Takes:
 Produces a list of ``ClassifiedFinding`` — TP/FP/FN with mandatory
 cause attribution. ``classify()`` returns the list; the caller
 (``run.py``) is responsible for refusing to continue when any FP/FN
-has ``cause is None`` (SPEC §Attribution: "run.py exits non-zero if
-any item is untagged").
+has ``cause is None`` (``run.py`` exits non-zero if
+any item is untagged).
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ _SUPPORTED_CATEGORIES: frozenset[str] = frozenset(
 def _finding_key(
     finding: dict[str, Any],
 ) -> tuple[str, str | None, str | None]:
-    """SPEC §Matching: identity is ``(category, table, column)``."""
+    """Identity is ``(category, table, column)``."""
     return (finding["category"], finding.get("table"), finding.get("column"))
 
 
@@ -95,7 +95,7 @@ def classify(
     # pass then needs more triage.yml entries, not a crash.
     tainted_tables: set[str] = set(coverage.get("tainted_tables") or [])
 
-    # Filter oracles per oracle_scope.types (SPEC §Type-comparison scope).
+    # Filter oracles per oracle_scope.types.
     oracles = [
         f for f in oracle_findings if project.oracle_scope_types or f.category != "type_mismatch"
     ]
@@ -201,7 +201,7 @@ def classify(
 
 
 def untagged(classified: list[ClassifiedFinding]) -> list[ClassifiedFinding]:
-    """Return the FP/FN items that still have no ``cause``. SPEC §Attribution
+    """Return the FP/FN items that still have no ``cause``. The harness
     requires every FP/FN to be tagged; ``run.py`` exits non-zero if this
     list is non-empty."""
     return [c for c in classified if c.outcome != "tp" and c.cause is None]

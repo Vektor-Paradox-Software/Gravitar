@@ -5,6 +5,93 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning:
 
 ## [Unreleased]
 
+### Fixed
+- Fewer false findings on real projects. Gravitar now reads more of the
+  migration shapes found in open-source projects: table names written as
+  `Model.__tablename__`, `op.create_table(...)` assigned to a variable, loops
+  over module-level name lists (including f-string column names), one-line
+  helper functions, helpers that use the module-level `op`, functions defined
+  inside `upgrade()`, and table-level `PrimaryKeyConstraint` columns.
+- When several configured model modules share one declarative base, tables
+  from every module are now analyzed.
+- SQLModel models are now recognized.
+- A relative `script_location` in an `alembic.ini` kept below the repository
+  root now resolves the way Alembic resolves it.
+- A `String` or `Numeric` size that is not a literal is reported as an unknown
+  type instead of an unsized type that then mismatches the model.
+- An `sa.Enum(...)` whose members are not string literals (`Enum(*VALUES)`,
+  `Enum(MyEnum)`) is reported as an unknown type instead of an empty enum
+  that then mismatches the model at full confidence.
+- Notes and findings from inlined helper code point at the helper's own lines.
+
+- `op.add_column(table_name=..., column=...)` and `batch_op.add_column(column=...)`
+  (keyword arguments) now add the column. Before, the call was ignored without
+  a note and the model column was reported as confirmed missing.
+- An `add_column` whose table or column Gravitar cannot read now always leaves
+  a note (`non_literal_table` or `non_literal_column`), so the model column it
+  may add is indeterminate instead of confirmed missing.
+- Raw SQL `ALTER TABLE <t> RENAME TO <new>` (optionally with `IF EXISTS` or
+  `ONLY`) is applied like `op.rename_table`.
+- Raw SQL `ALTER TYPE <enum> ADD VALUE '<label>'` (optionally with
+  `IF NOT EXISTS`, `BEFORE` or `AFTER`) adds the label to every column that
+  uses that enum type.
+- A `TypeDecorator` is read as the type it uses on PostgreSQL
+  (`load_dialect_impl`), on both sides. A migration that writes a project's own
+  TypeDecorator (`myapp.types.JSON()`) is resolved through the module the model
+  load already imported, instead of being read by its class name. Prefect's
+  `JSON` (JSONB on PostgreSQL) no longer mismatches models at full confidence.
+
+### Added
+- The minimum supported SQLAlchemy is now 2.0.1 (was 2.0). SQLAlchemy 2.0.0
+  cannot evaluate some `Mapped[Literal[...]]` model annotations. The test
+  suite runs against every dependency's lowest supported version using
+  `tests/constraints-minimum.txt`.
+- `alembic.baseline_models` in `.gravitar.yml`: model modules whose tables
+  exist before the first migration, for projects that call
+  `metadata.create_all()` before `alembic upgrade`.
+
+### Changed
+- A literal raw-SQL table or column rename, or an `ALTER TYPE`, that Gravitar
+  cannot apply (for example a schema-qualified name) now records a
+  `raw_sql_unresolved` note. Findings it could explain become indeterminate:
+  missing and orphaned findings on the tables it names, and type mismatches on
+  the columns that use that enum type. Its warning stays. Other findings keep
+  their kind.
+- JSON `status` is `"incomplete"` whenever the run exits `11`, including when
+  warnings are also present (it was `"drift"` in that case).
+- A run that finds no model tables while the migrations create tables now
+  exits with a configuration error (exit `2`) instead of reporting every
+  migration table as drift.
+- A migration file that cannot be parsed is still skipped without stopping the
+  run, but the run now exits `11` (incomplete) instead of `0` when no other
+  drift is found. The README previously described this case as exit `3`.
+- A note for a loop Gravitar cannot unroll no longer moves findings on the
+  loop's table to the review tier.
+- New `indeterminate` finding kind. When a migration adds columns Gravitar
+  cannot read, a model column that no other migration adds is reported as
+  indeterminate instead of confirmed drift, with the note that explains it.
+  Other findings on the same table (type, nullability) are unaffected.
+  Indeterminate findings make the run exit `11`, never `0`. JSON output gains
+  `summary.indeterminate` and the status `"incomplete"`; SARIF reports these
+  findings with `kind: "open"`, the `github` format as `::warning`.
+- JSON `status` is `"incomplete"` instead of `"clean"` when a migration file
+  was skipped.
+- A migration file that cannot be parsed could have added any column or
+  created any table, so `missing_column` and `missing_table` findings in that
+  run are now indeterminate, linked to the `parse_error` note. Type,
+  nullability and other findings stay confirmed. Confirmed errors still exit
+  `1`; otherwise the run exits `11`.
+- A migration that adds columns Gravitar cannot read (for example a loop over
+  values imported from another module) now makes the run exit `11` with JSON
+  status `"incomplete"` even when there are no findings, because it could
+  have added columns the models do not declare. It used to exit `0`. Confirmed
+  errors still exit `1`. Loops over literal values are read and are not
+  affected.
+- **JSON output `schema_version` is now 3.** It adds status `"incomplete"`,
+  finding kind `"indeterminate"` and `summary.indeterminate`. Nothing was
+  removed or renamed. JSON Schemas for versions 2 and 3 are in `docs/schema/`,
+  and `docs/schema-migration.md` explains how to update a consumer.
+
 ### Documentation
 - README, GitHub Actions guide, and package metadata now describe Gravitar as
   an early release that is not yet validated as a blocking merge gate, and

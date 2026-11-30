@@ -1,4 +1,4 @@
-"""SPEC-16 Amendment R2 (full): import-alias resolution.
+"""import-alias resolution.
 
 Pre-R2 the walker only recognized calls on literal ``op`` and the type
 resolver only knew the names Gravitar imports — ``sa.String``,

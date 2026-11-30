@@ -1,8 +1,8 @@
-"""SPEC-17 F-02: bare Mapped[str] annotation → implicit column.
+"""F-02: bare Mapped[str] annotation → implicit column.
 
 A ``Mapped[T]`` annotation with no RHS creates a column; the reader
 that only looks at ``Column(...)``/``mapped_column(...)`` calls
-silently drops it (SPEC-17 §2 finding 3; Prefect: 80 cases).
+silently drops it.
 """
 
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column

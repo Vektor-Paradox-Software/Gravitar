@@ -1,4 +1,4 @@
-"""SARIF 2.1.0 output formatter. SPEC-16 Amendment R14.
+"""SARIF 2.1.0 output formatter.
 
 SARIF (Static Analysis Results Interchange Format, OASIS 2.1.0) is the
 format GitHub Code Scanning, Azure DevOps, and most CI dashboards
@@ -12,6 +12,7 @@ Mapping Gravitar → SARIF:
                              - kind="fail", severity="error"   → level=error, kind=fail
                              - kind="fail", severity="warning" → level=warning, kind=fail
                              - kind="review"                   → level=note, kind=review
+                             - kind="indeterminate"            → level=warning, kind=open
 - ``confidence``           → ``result.rank`` (×100, SARIF's 0-100
                              ``rank`` scale)
 - ``finding_id``           → ``result.partialFingerprints.findingId``
@@ -95,10 +96,13 @@ _RULES: list[dict[str, Any]] = [
 
 
 def _result_level(finding: DriftFinding) -> str:
-    """SARIF 2.1.0 ``level`` field. R3-demoted findings land on ``note``;
+    """SARIF 2.1.0 ``level`` field. Demoted findings land on ``note``;
     everything else maps straight from the finding's severity."""
     if finding["kind"] == "review":
         return "note"
+    if finding["kind"] == "indeterminate":
+        # Not confirmed drift, but not something to hide either.
+        return "warning"
     return finding["severity"]  # "error" or "warning"
 
 
@@ -106,7 +110,9 @@ def _result_kind(finding: DriftFinding) -> str:
     """SARIF ``kind``: ``fail`` for a problem the user should act on;
     ``review`` for a demoted finding that warrants human review but
     isn't a hard failure (SARIF spec: "warrants human review")."""
-    return finding["kind"]  # already SARIF-aligned by R3's naming
+    if finding["kind"] == "indeterminate":
+        return "open"  # SARIF: the tool could not determine the outcome
+    return finding["kind"]  # "fail" and "review" are SARIF kinds already
 
 
 def _result_message(finding: DriftFinding) -> dict[str, str]:
@@ -121,6 +127,11 @@ def _result_message(finding: DriftFinding) -> dict[str, str]:
     if finding["kind"] == "review" and finding["demoted_from"]:
         lines.append(
             f"(Demoted from {finding['demoted_from']} → review by notes: "
+            f"{', '.join(finding['explaining_notes']) or 'see run notifications'})"
+        )
+    if finding["kind"] == "indeterminate":
+        lines.append(
+            "(Indeterminate: unresolved analysis could explain this finding; see notes: "
             f"{', '.join(finding['explaining_notes']) or 'see run notifications'})"
         )
     return {"text": "\n".join(lines)}
@@ -200,7 +211,7 @@ def format_sarif(
     for ``gh api repos/O/R/code-scanning/sarifs`` upload or any OASIS-
     compliant consumer.
 
-    SPEC-16 R14 (remainder): when ``baselined_ids`` is provided, each
+    when ``baselined_ids`` is provided, each
     result carries SARIF's ``baselineState`` (``"unchanged"`` for a
     baselined finding, ``"new"`` otherwise) so GitHub Code Scanning
     styles pre-existing drift differently from new drift.

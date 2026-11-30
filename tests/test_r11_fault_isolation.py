@@ -1,4 +1,4 @@
-"""SPEC-16 Amendment R11: per-file fault isolation.
+"""per-file fault isolation.
 
 Pre-R11, a single unparseable migration file aborted the whole run with
 EXIT_ANALYSIS_ERROR 3. Mealie, for example, ships a file with
@@ -54,7 +54,7 @@ def upgrade() -> None:
 
     revisions = parse_versions_dir(tmp_path)
 
-    # All three files produced a Revision — none silently dropped (T1).
+    # All three files produced a Revision — none silently dropped.
     assert len(revisions) == 3
 
     good = [r for r in revisions if r.revision is not None]

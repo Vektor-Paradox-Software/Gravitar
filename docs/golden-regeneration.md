@@ -1,6 +1,6 @@
 # Golden-fixture regeneration
 
-SPEC-12 Amendment v1.1 §G11. Golden files pin the exact output of
+Golden files pin the exact output of
 end-to-end runs so a regression that silently reshuffles the output
 shows up as a diff on review, not as "the tests still pass."
 
@@ -28,8 +28,7 @@ test reads it and compares against actual output, it's golden.
 A golden file changes **only** in a commit that:
 
 1. Lists each changed expectation in the commit message, with
-2. The ticket (SPEC-16 R-number, G-number, or an explicit bug ID) that
-   justifies the change, and
+2. The issue or pull request that justifies the change, and
 3. The reason the old expectation was wrong — not just "output changed."
 
 No bulk `--update`. No "regenerated to match current behavior."
@@ -50,10 +49,9 @@ regeneration must be a reviewed, justified act.
 
 ## When regeneration is legitimate
 
-- A SPEC ticket (any Rn, Gn, Scenario-E/F) explicitly changes the
-  observable contract. Example: `R7` added the coverage line to text
-  output, so every text-output golden that didn't have one needed a
-  reviewed update.
+- A tracked change explicitly changes the observable contract.
+  Example: adding the coverage line to text output meant every
+  text-output golden without one needed a reviewed update.
 - A bug fix changes the output to what it *should have been*. The
   commit message must say what the old output was wrong about, not
   just that it changed.
@@ -67,19 +65,19 @@ regeneration must be a reviewed, justified act.
   the refactor.
 - "I ran the suite with `--update` and committed what came out" —
   this is the exact pattern the rule exists to prevent.
-- "The output got longer / shorter / nicer" — if no ticket required
+- "The output got longer / shorter / nicer" — if no tracked change required
   that change, it's drift, and the test caught it correctly.
 
 ## Reviewer checklist
 
 When a PR touches goldens, the reviewer looks for, in order:
 
-1. **A ticket reference** in the commit message tying each golden
-   change to a specific SPEC-16 ticket or amendment G-number.
+1. **A reference** in the commit message tying each golden change to
+   a specific issue or pull request.
 2. **The diff tells a story.** Each changed expectation should make
    sense on its own — a new field added here, a reordering there — not
    a wholesale rewrite.
-3. **Nothing unrelated snuck in.** A commit titled "R7: coverage line"
+3. **Nothing unrelated snuck in.** A commit titled "Add the coverage line"
    that also rewrites a dozen unrelated goldens is suspicious; the
    extras need their own justification.
 
@@ -88,21 +86,17 @@ the commit, cite the ticket, or revert the goldens.
 
 ## Mechanical aid
 
-For the common case — one ticket that genuinely changes expected
+For the common case — one change that genuinely alters expected
 output across several goldens — regenerate in-place:
 
 ```bash
 GRAVITAR_UPDATE_GOLDENS=1 pytest tests/<focused path>
 git diff tests/golden
-# inspect every hunk; make sure each matches the ticket
+# inspect every hunk; make sure each matches the change
 git add -p tests/golden/<the files you reviewed>
 ```
 
-Then write a commit message that lists each change and the ticket.
+Then write a commit message that lists each change and its reason.
 `GRAVITAR_UPDATE_GOLDENS=1` is a convention — tests that honor it
 rewrite their expected files instead of asserting; tests that don't
 honor it continue to assert normally and the sweep leaves them alone.
-
-## Amendment log
-
-- 2026-10-12: created to close SPEC-12 Amendment v1.1 §G11.

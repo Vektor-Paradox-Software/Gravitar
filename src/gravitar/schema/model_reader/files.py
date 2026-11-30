@@ -1,4 +1,4 @@
-"""SPEC-17 S1 §6.2 Phase 1: file collection + per-file ast.parse.
+"""File collection + per-file ast.parse.
 
 Resolves ``packages`` to filesystem paths by searching ``source_roots``
 *without importing*. ``importlib.util.find_spec("a.b")`` is forbidden
@@ -6,11 +6,11 @@ because it imports parent package ``a``, running its ``__init__``.
 Walk the directory tree instead, treating any directory with
 ``__init__.py`` as a package.
 
-Per-file parse errors are isolated per SPEC §6.2 — SyntaxError
+Per-file parse errors are isolated: SyntaxError
 produces a scoped ``parse_error`` note; the run continues against
 the rest of the files. Mealie's "newer-syntax than this interpreter"
 case gets a hint in the note's detail (same rule as the Alembic
-parser's R11).
+parser's per-file isolation).
 """
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ def collect_model_files(
     errors (as notes) so the caller can thread both into the final
     ``ModelResult``.
 
-    SPEC §6.2 forbids ``importlib.util.find_spec`` because it imports
+    The reader never uses ``importlib.util.find_spec`` because it imports
     parent packages. Resolution here is pure filesystem: for each
     package ``a.b.c``, look for ``<root>/a/b/c/__init__.py`` or
     ``<root>/a/b/c.py``. A directory without ``__init__.py`` is still
@@ -109,7 +109,7 @@ def collect_model_files(
 
 
 def _parse_file(path: Path) -> tuple[ast.Module | None, Unresolved | None]:
-    """SPEC §6.2: ``ast.parse`` with SyntaxError isolated to a note.
+    """``ast.parse`` with SyntaxError isolated to a note.
     Compile errors never bubble up — Mealie's PEP-758 files parsed
     under an older interpreter still allow the rest of the run to
     continue."""

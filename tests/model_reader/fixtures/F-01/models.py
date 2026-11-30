@@ -1,4 +1,4 @@
-"""SPEC-17 F-01: classic Column(String(10)), primary_key, defaults.
+"""F-01: classic Column(String(10)), primary_key, defaults.
 
 The simplest possible fixture. If the differential harness can't
 agree between a static reader and real SA on this, nothing further

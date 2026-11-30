@@ -1,4 +1,4 @@
-"""Shared types for the benchmark harness. SPEC-16 R0.
+"""Shared types for the benchmark harness.
 
 Everything the harness passes between stages flows through these
 dataclasses: manifest entries, oracle findings, classified outcomes,
@@ -47,7 +47,7 @@ RunStatus = Literal["ran", "analysis_error"]
 class OracleFinding:
     """One drift the oracle expects Gravitar to report. ``source`` is
     optional context for human triage; identity is `(category, table,
-    column)` only, matching SPEC §Matching."""
+    column)` only."""
 
     category: Category
     table: str | None

@@ -1,7 +1,7 @@
-"""Postgres-backed Alembic autogenerate oracle. SPEC-16 R0 (scaffold).
+"""Postgres-backed Alembic autogenerate oracle.
 
 v1 ships as a stub: calling it raises ``NotImplementedError`` with a
-pointer to the SPEC section describing the procedure. v2 will:
+pointer to the procedure below. v2 will:
 
 1. Provision a fresh Postgres database (benchmark-only; Gravitar never
    connects itself).
@@ -10,7 +10,7 @@ pointer to the SPEC section describing the procedure. v2 will:
 3. Call ``alembic.autogenerate.compare_metadata`` with
    ``compare_type=True, compare_server_default=False``.
 4. Keep only diffs in categories Gravitar supports and map them per
-   the SPEC-16 §Alembic-diff-to-category table.
+   the Alembic-diff-to-category table.
 
 Deferred because provisioning Postgres is sysadmin work and the static
 YAML runner already covers the self-test corpus. Static oracle files

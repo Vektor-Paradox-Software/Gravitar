@@ -1,5 +1,5 @@
-"""Scenario A: cross-parser parity — the load-bearing test of this
-whole milestone.
+"""Scenario A: cross-parser parity, the load-bearing test of the
+DSL-agnostic core.
 
     Alembic source   Django source
 Fully resolved             X               X   <- this file
@@ -11,7 +11,7 @@ Unresolvable dynamic       X               X   <- test_full_stack.py (Alembic)
                                                     on the Django side, since
                                                     Django parsing has no
                                                     "unresolvable" failure mode
-                                                    of its own (Section 4.2:
+                                                    of its own (
                                                     direct object inspection,
                                                     not AST — nothing to fail
                                                     to resolve)
@@ -21,7 +21,7 @@ The two raw-SQL rows are N/A on the Django side by construction, not by
 oversight: Django migrations are declarative operation objects, never
 imperative code with embedded SQL strings. There is no Django equivalent
 to `op.execute()` for Gravitar to classify — `RunSQL` is the nearest analog
-and is explicitly out of scope for Milestone 10. This is a genuine,
+and is explicitly out of scope. This is a genuine,
 permanent scope boundary of the Django parser, documented here rather than
 silently skipped.
 
@@ -46,9 +46,9 @@ from pipeline_helpers import copy_fixture, run_check
 
 # Confidence band width for Scenario A. Set strictly tighter than one
 # ``UNRESOLVED_NODE_PENALTY`` (0.15) so a one-unresolved-node gap between
-# the Alembic and Django paths DOES break parity — SPEC-12 Amendment v1.1
-# G5 flagged the old 0.15 tolerance as "exactly equals one node", a band
-# that can't distinguish "same" from "one node apart". The amendment's
+# the Alembic and Django paths DOES break parity, as the parity rules
+# A review flagged the old 0.15 tolerance as "exactly equals one node", a band
+# that can't distinguish "same" from "one node apart". The parity rule's
 # own specified value is 0.05.
 TOLERANCE = 0.05
 
@@ -127,11 +127,11 @@ def test_parity_fixtures_actually_exercise_the_intended_category(
     assert payload["findings"][0]["category"] == expected_category
 
 
-# --- Section 7 + SPEC-12 Amendment v1.1 G5: tolerance test is behavioral ---
+# --- Tolerance test is behavioral ---
 
 
 def test_assert_parity_detects_a_one_unresolved_node_difference() -> None:
-    """SPEC-12 Amendment v1.1 G5. The old regression test was
+    """The old regression test was
     ``assert TOLERANCE == 0.15`` — tautological, and would pass even if
     parity were silently broken. The behavioral replacement: seed exactly
     one ``UNRESOLVED_NODE_PENALTY`` of confidence difference between the
