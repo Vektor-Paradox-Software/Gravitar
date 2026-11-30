@@ -30,6 +30,7 @@ class ColumnSpec:
     nullable: bool
     primary_key: bool = False
     unresolved: list[Unresolved] = field(default_factory=list)
+    enum_name: str | None = None  # PostgreSQL type name of an Enum(..., name=...) column
 
 
 @dataclass
@@ -47,6 +48,7 @@ class Operation:
     new_column_name: str | None = None  # rename_column target
     type: str | None = None  # alter_column
     nullable: bool | None = None  # alter_column
+    enum_name: str | None = None  # alter_column: name= of an Enum type_
     raw_sql: str | None = None  # execute
     unresolved: list[Unresolved] = field(default_factory=list)
     conditional: bool = False  # (set for ops inside if/else/try; default False)

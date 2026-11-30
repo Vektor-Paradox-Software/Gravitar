@@ -23,16 +23,26 @@ Nothing was removed or renamed. Every version 2 field keeps its meaning.
   finding is neither confirmed drift nor ruled out. It keeps its severity,
   confidence and evidence, and `explaining_notes` lists the notes that say
   what could not be read.
-- **`status: "incomplete"`**: there are no confirmed findings, but there is at
+- **`status: "incomplete"`**: there is no confirmed error, but there is at
   least one indeterminate finding, a migration file was skipped, or a migration
-  adds columns Gravitar could not read. In the last case `findings` can be
+  adds columns Gravitar could not read. Warning or review findings may also be
+  present. In the last case `findings` can be
   empty; the `notes` say which migration and line. Before 0.2.0
   a skipped file could produce `"clean"`. That no longer happens.
 - **`summary.indeterminate`**: the number of indeterminate findings, not
   counting baselined ones.
 
-`status` is `"drift"` whenever any confirmed (`fail` or `review`) finding is
-present, even if indeterminate findings are present too.
+`status` follows the exit code. It is `"drift"` whenever a confirmed
+error-tier finding is present (exit `1`), even if indeterminate findings are
+present too. Without a confirmed error, an incomplete analysis is
+`"incomplete"` (exit `11`) even when warnings are present. Warning or review
+findings with nothing incomplete are `"drift"`.
+
+Notes can carry the reason `raw_sql_unresolved`: a literal raw-SQL table
+rename or `ALTER TYPE` that Gravitar could not apply. Findings it could
+explain (missing or orphaned findings on the tables it names, type mismatches
+on the columns using that enum type) are indeterminate and list the note in
+`explaining_notes`.
 
 ## Exit codes
 

@@ -16,7 +16,7 @@ scope for a note gets demoted one tier, with that note's id in
 from __future__ import annotations
 
 import hashlib
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict
 
 
 class Column(TypedDict):
@@ -26,6 +26,9 @@ class Column(TypedDict):
     primary_key: bool
     source_file: str
     source_line: int | None
+    # Migration side only: the PostgreSQL type name of an Enum column, so an
+    # ``ALTER TYPE <name> ADD VALUE`` statement can be applied to it.
+    enum_name: NotRequired[str | None]
 
 
 class Table(TypedDict):
@@ -92,6 +95,9 @@ UnresolvedReason = Literal[
     # Dynamic SQL ( is the "op.execute(variable)" case
     # that previously generated noise findings — now a note, never a finding):
     "dynamic_sql",
+    # A literal raw-SQL table rename or ALTER TYPE that Gravitar could not
+    # apply; findings it could explain are indeterminate.
+    "raw_sql_unresolved",
     # A Django Operation class Gravitar
     # doesn't handle (RunSQL, RunPython, SeparateDatabaseAndState, ...).
     # Parallel to Alembic's unrecognized_op; Django-specific name keeps the

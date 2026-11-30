@@ -28,6 +28,7 @@ from typing import Any
 
 from sqlalchemy import types as sqltypes
 from sqlalchemy.dialects import postgresql
+from sqlalchemy.dialects.postgresql.base import PGDialect
 
 # a ContextVar lets us thread user-provided custom-type
 # aliases from the top of ``parse_versions_dir`` / ``load_model_schema``
@@ -97,6 +98,41 @@ class type_import_aliases_scope:  # noqa: N801 — context manager, lowercase li
         if self._token is not None:
             _CURRENT_IMPORT_ALIASES.reset(self._token)
             self._token = None
+
+
+# Per-file map of the names a migration imports from modules other than
+# sqlalchemy and alembic: ``import prefect`` → {"prefect": "prefect"},
+# ``from app.types import JSONB as J`` → {"J": "app.types.JSONB"}. Lets the
+# resolver see that ``prefect.server.utilities.database.JSON()`` is a
+# project TypeDecorator, not SQLAlchemy's ``JSON``. Set via
+# :func:`project_imports_scope`.
+_CURRENT_PROJECT_IMPORTS: contextvars.ContextVar[dict[str, str] | None] = contextvars.ContextVar(
+    "gravitar_project_imports", default=None
+)
+
+
+class project_imports_scope:  # noqa: N801 — context manager, lowercase like contextlib.*
+    """Set the per-file project-import map for the duration of a ``with``
+    block (see ``_CURRENT_PROJECT_IMPORTS``)."""
+
+    def __init__(self, imports: dict[str, str] | None) -> None:
+        self._imports = imports
+        self._token: contextvars.Token[dict[str, str] | None] | None = None
+
+    def __enter__(self) -> project_imports_scope:
+        self._token = _CURRENT_PROJECT_IMPORTS.set(self._imports)
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        if self._token is not None:
+            _CURRENT_PROJECT_IMPORTS.reset(self._token)
+            self._token = None
+
+
+# Gravitar compares against PostgreSQL, so a TypeDecorator is read as the
+# type it uses on PostgreSQL (its ``load_dialect_impl``), not its generic
+# ``impl``.
+_POSTGRESQL_DIALECT = PGDialect()  # type: ignore[no-untyped-call]
 
 
 def _format_string(t: Any) -> str:
@@ -189,6 +225,9 @@ def normalize_type(t: Any, custom_types: dict[str, str] | None = None) -> str:
         return effective[class_name]
 
     if isinstance(t, sqltypes.TypeDecorator):
+        dialect_impl = _postgresql_impl(t)
+        if dialect_impl is not None:
+            return normalize_type(dialect_impl, custom_types=effective)
         impl = getattr(t, "impl_instance", None) or getattr(t, "impl", None)
         if isinstance(impl, type):
             # impl is still a class — instantiate the no-arg form to feed
@@ -203,6 +242,18 @@ def normalize_type(t: Any, custom_types: dict[str, str] | None = None) -> str:
             return normalize_type(impl, custom_types=effective)
 
     return f"unknown:{class_name}"
+
+
+def _postgresql_impl(t: Any) -> Any:
+    """The type a TypeDecorator instance uses on PostgreSQL, or None when its
+    ``load_dialect_impl`` fails or returns another TypeDecorator."""
+    try:
+        impl = t.load_dialect_impl(_POSTGRESQL_DIALECT)
+    except Exception:  # noqa: BLE001 — project code; fall back to ``impl``
+        return None
+    if isinstance(impl, sqltypes.TypeEngine) and not isinstance(impl, sqltypes.TypeDecorator):
+        return impl
+    return None
 
 
 # uppercase/alias names. Migrations in the wild
@@ -420,6 +471,9 @@ def normalize_ast_type(node: ast.expr, custom_types: dict[str, str] | None = Non
     if bare_name is not None:
         if effective and bare_name in effective:
             return effective[bare_name]
+        decorated = _project_type_decorator(node, effective)
+        if decorated is not None:
+            return decorated
         return _dispatch_name(_canonicalize_name(bare_name), args=[], kwargs={})
 
     if not isinstance(node, ast.Call):
@@ -431,6 +485,9 @@ def normalize_ast_type(node: ast.expr, custom_types: dict[str, str] | None = Non
 
     if effective and type_name in effective:
         return effective[type_name]
+    decorated = _project_type_decorator(node, effective)
+    if decorated is not None:
+        return decorated
     args, kwargs = _literal_call_args(node)
     canonical = _canonicalize_name(type_name)
     if canonical == "Enum" and _has_non_literal_enum_values(node):
@@ -478,3 +535,119 @@ def _has_non_literal_enum_values(node: ast.Call) -> bool:
     return not all(
         isinstance(arg, ast.Constant) and isinstance(arg.value, str) for arg in node.args
     )
+
+
+def ast_enum_name(node: ast.expr) -> str | None:
+    """The PostgreSQL type name of an ``Enum("a", "b", name="x")`` expression in
+    a migration, or None when it is not an Enum call with a literal ``name=``.
+    ``ALTER TYPE x ...`` statements are matched to columns by this name."""
+    node = _unwrap_passthroughs(node)
+    if not isinstance(node, ast.Call):
+        return None
+    type_name = _call_type_name(node)
+    if type_name is None or _canonicalize_name(type_name) != "Enum":
+        return None
+    for kw in node.keywords:
+        if (
+            kw.arg == "name"
+            and isinstance(kw.value, ast.Constant)
+            and isinstance(kw.value.value, str)
+        ):
+            return kw.value.value
+    return None
+
+
+def _dotted_name(node: ast.expr) -> list[str] | None:
+    """``a.b.C`` → ``["a", "b", "C"]``; None for anything but names and attributes."""
+    parts: list[str] = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if not isinstance(node, ast.Name):
+        return None
+    parts.append(node.id)
+    return parts[::-1]
+
+
+def _project_type_decorator(node: ast.expr, custom_types: dict[str, str] | None) -> str | None:
+    """Resolve a migration's reference to a project-local ``TypeDecorator``
+    (``prefect.server.utilities.database.JSON()``) to the type it uses on
+    PostgreSQL, the same way the model side reads it.
+
+    The class is looked up only among modules that are already imported (the
+    model load imports the project's type modules); nothing new is imported.
+    It is instantiated only with literal arguments. Returns None when the
+    reference is not such a class, so the caller's name-based dispatch runs
+    as before."""
+    imports = _CURRENT_PROJECT_IMPORTS.get()
+    if not imports:
+        return None
+    is_call = isinstance(node, ast.Call)
+    target = node.func if isinstance(node, ast.Call) else node
+    parts = _dotted_name(target)
+    if parts is None or parts[0] not in imports:
+        return None
+    path = imports[parts[0]].split(".") + parts[1:]
+    cls = _loaded_attribute(path)
+    if not (
+        isinstance(cls, type)
+        and issubclass(cls, sqltypes.TypeDecorator)
+        and not (cls.__module__ == "sqlalchemy" or cls.__module__.startswith("sqlalchemy."))
+    ):
+        return None
+    args: list[Any] = []
+    kwargs: dict[str, Any] = {}
+    if is_call:
+        assert isinstance(node, ast.Call)
+        try:
+            args = [_constructor_arg(arg) for arg in node.args]
+            kwargs = {kw.arg: _constructor_arg(kw.value) for kw in node.keywords if kw.arg}
+        except ValueError:
+            return f"unknown:{cls.__name__}"
+        if any(kw.arg is None for kw in node.keywords):
+            return f"unknown:{cls.__name__}"
+    try:
+        instance = cls(*args, **kwargs)
+    except Exception:  # noqa: BLE001 — project code
+        return f"unknown:{cls.__name__}"
+    return normalize_type(instance, custom_types=custom_types)
+
+
+def _constructor_arg(node: ast.expr) -> Any:
+    """A literal, or a SQLAlchemy type written with literal arguments
+    (``astext_type=Text()``, ``sa.String(20)``). Anything else raises
+    ValueError, so the TypeDecorator is reported as unknown."""
+    try:
+        return ast.literal_eval(node)
+    except ValueError:
+        pass
+    target = node.func if isinstance(node, ast.Call) else node
+    name = _bare_type_name(target)
+    if name is None:
+        raise ValueError("not a literal")
+    cls = getattr(sqltypes, name, None) or getattr(postgresql, name, None)
+    if not (isinstance(cls, type) and issubclass(cls, sqltypes.TypeEngine)):
+        raise ValueError("not a SQLAlchemy type")
+    if not isinstance(node, ast.Call):
+        return cls
+    args = [ast.literal_eval(arg) for arg in node.args]
+    kwargs = {kw.arg: ast.literal_eval(kw.value) for kw in node.keywords if kw.arg}
+    return cls(*args, **kwargs)
+
+
+def _loaded_attribute(path: list[str]) -> object:
+    """The object at dotted ``path``, found through the longest prefix that is
+    an already-imported module. None if there is none."""
+    import sys
+
+    for split in range(len(path) - 1, 0, -1):
+        module = sys.modules.get(".".join(path[:split]))
+        if module is None:
+            continue
+        obj: object = module
+        for attr in path[split:]:
+            obj = getattr(obj, attr, None)
+            if obj is None:
+                return None
+        return obj
+    return None

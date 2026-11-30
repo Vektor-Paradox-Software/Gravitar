@@ -19,7 +19,7 @@ import copy
 import itertools
 from collections import defaultdict, deque
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from gravitar.analysis import sql_patterns
 from gravitar.analysis.confidence import score_finding
@@ -332,6 +332,7 @@ def _op_create_table(schema: Schema, op: Operation, source_file: str) -> None:
             primary_key=spec.primary_key,
             source_file=source_file,
             source_line=op.line,
+            enum_name=spec.enum_name,
         )
         for spec in op.columns
     }
@@ -355,6 +356,7 @@ def _op_add_column(schema: Schema, op: Operation, source_file: str) -> None:
         primary_key=spec.primary_key,
         source_file=source_file,
         source_line=op.line,
+        enum_name=spec.enum_name,
     )
 
 
@@ -368,6 +370,7 @@ def _op_alter_column(schema: Schema, op: Operation, source_file: str) -> None:
     column = table["columns"][op.column_name]
     if op.type is not None:
         column["type"] = op.type
+        column["enum_name"] = op.enum_name
     if op.nullable is not None:
         column["nullable"] = op.nullable
     if op.new_column_name is not None and op.new_column_name != op.column_name:
@@ -466,7 +469,9 @@ def _is_inert_sql(sql: str) -> bool:
 
 def _apply_operations_with_raw_sql(
     order: list[str], by_id: dict[str, Revision], initial_schema: Schema | None = None
-) -> tuple[Schema, list[DriftFinding], list[Unresolved], list[UnresolvedAddition]]:
+) -> tuple[
+    Schema, list[DriftFinding], list[Unresolved], list[UnresolvedAddition], list[UncertainRawSql]
+]:
     """Interleaves raw-SQL classification with ordinary
     op replay in revision order. A recognizable DDL raw SQL op mutates the
     schema state alongside native ops; an inert DML statement emits nothing;
@@ -480,17 +485,54 @@ def _apply_operations_with_raw_sql(
     findings: list[DriftFinding] = []
     notes: list[Unresolved] = []
     additions: list[UnresolvedAddition] = []
+    uncertain: list[UncertainRawSql] = []
     for revision_id in order:
         revision = by_id[revision_id]
         for op in revision.operations:
+            if op.op == "execute":
+                rename = _raw_sql_table_rename(schema, op)
+                if rename is not None:
+                    # Applied exactly like ``op.rename_table``.
+                    op = rename
             _track_unresolved_additions(schema, revision, op, additions)
             handler = _OP_HANDLERS.get(op.op)
             if handler is not None:
                 handler(schema, op, revision.source_file)
                 continue
             if op.op == "execute":
-                _handle_raw_sql(schema, revision, op, findings, notes)
-    return schema, findings, notes, additions
+                _handle_raw_sql(schema, revision, op, findings, notes, uncertain)
+    return schema, findings, notes, additions, uncertain
+
+
+def _raw_sql_table_rename(schema: Schema, op: Operation) -> Operation | None:
+    """``ALTER TABLE <t> RENAME TO <new>`` on a table the replay knows, as the
+    equivalent ``rename_table`` operation. None for anything else."""
+    if op.raw_sql is None:
+        return None
+    matched = sql_patterns.match(op.raw_sql)
+    if matched is None or matched.pattern_id != "sql:rename_table":
+        return None
+    if matched.table not in schema or matched.new_table is None:
+        return None
+    return Operation(
+        op="rename_table", line=op.line, table=matched.table, new_table=matched.new_table
+    )
+
+
+def _apply_enum_add_value(schema: Schema, added: sql_patterns.EnumAddValue) -> bool:
+    """Add ``added.label`` to every column whose enum type is ``added.type_name``.
+    Returns False when no column in the replay uses that type."""
+    columns = [
+        column
+        for table in schema.values()
+        for column in table["columns"].values()
+        if column.get("enum_name") == added.type_name and column["type"].startswith("enum(")
+    ]
+    for column in columns:
+        labels = set(filter(None, column["type"][len("enum(") : -1].split(",")))
+        labels.add(added.label)
+        column["type"] = f"enum({','.join(sorted(labels))})"
+    return bool(columns)
 
 
 def _is_unresolved_addition(op: Operation) -> bool:
@@ -540,6 +582,7 @@ def _handle_raw_sql(
     op: Operation,
     findings: list[DriftFinding],
     notes: list[Unresolved],
+    uncertain: list[UncertainRawSql],
 ) -> None:
     """Raw-SQL classification. Four branches:
     1. ``op.execute(variable)`` — dynamic, emits a note scoped globally.
@@ -566,12 +609,65 @@ def _handle_raw_sql(
         return
     if _is_inert_sql(op.raw_sql):
         return
+    enum_added = sql_patterns.match_enum_add_value(op.raw_sql)
+    if enum_added is not None and _apply_enum_add_value(schema, enum_added):
+        return
     matched = sql_patterns.match(op.raw_sql)
     if matched is not None and _apply_recovered_ddl(schema, revision, op, matched):
         return
     # No pattern matched, or the match couldn't be applied (schema reference
     # went orphan). Fall back to the existing _raw_sql_finding_for logic.
     findings.append(_raw_sql_finding_for(revision, op, schema))
+    _record_uncertain_raw_sql(schema, revision, op, notes, uncertain)
+
+
+def _record_uncertain_raw_sql(
+    schema: Schema,
+    revision: Revision,
+    op: Operation,
+    notes: list[Unresolved],
+    uncertain: list[UncertainRawSql],
+) -> None:
+    """A table rename or ``ALTER TYPE`` that was not applied could explain
+    specific findings. Record a note that says so and what it could have
+    changed; findings it can explain become indeterminate later (see
+    ``analysis/indeterminate.py``). Other unapplied SQL keeps only its
+    warning, as before."""
+    assert op.raw_sql is not None
+    scope = sql_patterns.uncertain_scope(op.raw_sql)
+    if not scope:
+        return
+    enum_columns = {
+        (table_name, column_name)
+        for table_name, table in schema.items()
+        for column_name, column in table["columns"].items()
+        if column.get("enum_name") in scope.enum_types
+    }
+    note = make_unresolved(
+        "raw_sql_unresolved",
+        _uncertain_detail(scope),
+        SourceLocation(file=revision.source_file, line=op.line, revision_id=revision.revision),
+    )
+    notes.append(note)
+    uncertain.append(
+        UncertainRawSql(
+            note_id=note["id"],
+            renamed_tables=set(scope.renamed_tables),
+            column_tables=set(scope.column_tables),
+            enum_columns=enum_columns,
+        )
+    )
+
+
+def _uncertain_detail(scope: sql_patterns.UncertainScope) -> str:
+    parts = []
+    if scope.renamed_tables:
+        parts.append("renames table " + "/".join(sorted(scope.renamed_tables)))
+    if scope.column_tables:
+        parts.append("renames columns of " + ", ".join(sorted(scope.column_tables)))
+    if scope.enum_types:
+        parts.append("alters enum type " + ", ".join(sorted(scope.enum_types)))
+    return ("raw SQL not applied: " + "; ".join(parts))[:80]
 
 
 def _apply_recovered_ddl(
@@ -650,6 +746,20 @@ class UnresolvedAddition:
 
 
 @dataclass
+class UncertainRawSql:
+    """A raw-SQL statement Gravitar could not apply that could explain
+    specific findings: a table rename (``renamed_tables``, both names), a
+    column rename (``column_tables``), or an ``ALTER TYPE`` on the enum used
+    by ``enum_columns`` (``(table, column)`` pairs at that point of the
+    replay). ``note_id`` is the note that records the statement."""
+
+    note_id: str
+    renamed_tables: set[str]
+    column_tables: set[str]
+    enum_columns: set[tuple[str, str]]
+
+
+@dataclass
 class MigrationResult:
     """Everything the comparator and output stages need from
     one migration tree, in one struct. ``taint`` is the fast lookup for the demotion step's
@@ -665,6 +775,7 @@ class MigrationResult:
     global_notes: list[Unresolved]
     coverage: Coverage
     unresolved_additions: list[UnresolvedAddition]
+    uncertain_raw_sql: list[UncertainRawSql] = field(default_factory=list)
 
 
 def build_migration_result(
@@ -720,7 +831,7 @@ def build_migration_result(
     # interleave non-execute ops and recognizable raw
     # SQL into one pass so recovered DDL actually updates schema state
     # (previously raw SQL only produced findings, never applied).
-    schema, raw_sql_findings, raw_sql_notes, additions = _apply_operations_with_raw_sql(
+    schema, raw_sql_findings, raw_sql_notes, additions, uncertain = _apply_operations_with_raw_sql(
         _topological_order(reachable, children), by_id, initial_schema
     )
     findings.extend(raw_sql_findings)
@@ -766,6 +877,7 @@ def build_migration_result(
         global_notes=global_notes,
         coverage=coverage,
         unresolved_additions=additions,
+        uncertain_raw_sql=uncertain,
     )
 
 

@@ -16,7 +16,12 @@ from pathlib import Path
 from gravitar.schema import SourceLocation, Unresolved, make_unresolved
 from gravitar.schema import types as types_module
 from gravitar.schema.parsers import ColumnSpec, Operation, Revision
-from gravitar.schema.types import normalize_ast_type, type_import_aliases_scope
+from gravitar.schema.types import (
+    ast_enum_name,
+    normalize_ast_type,
+    project_imports_scope,
+    type_import_aliases_scope,
+)
 
 DownRevision = str | list[str] | None
 
@@ -115,7 +120,10 @@ def parse_revision_file(path: Path, model_tablenames: dict[str, str] | None = No
     # this file's walk. Scoped per-file because each migration defines
     # its own imports.
     _, type_aliases = _collect_import_aliases(tree)
-    with type_import_aliases_scope(type_aliases):
+    with (
+        type_import_aliases_scope(type_aliases),
+        project_imports_scope(_collect_project_imports(tree)),
+    ):
         walk_ctx = _walk_upgrade(
             tree, source_file=str(path), revision=revision, model_tablenames=model_tablenames
         )
@@ -287,6 +295,9 @@ class _WalkContext:
     revision: str | None
     operations: list[Operation] = field(default_factory=list)
     notes: list[Unresolved] = field(default_factory=list)
+    # > 0 while walking the body of a loop over a non-literal iterable. That
+    # loop's own note already explains every add_column inside it.
+    unresolved_loop_depth: int = 0
     inert_count: int = 0
     conditional_depth: int = 0
     helpers: dict[str, ast.FunctionDef] = field(default_factory=dict)
@@ -335,6 +346,37 @@ def _collect_import_aliases(tree: ast.Module) -> tuple[frozenset[str], dict[str,
                     name = alias.asname or alias.name
                     type_aliases[name] = alias.name
     return frozenset(op_names), type_aliases
+
+
+def _collect_project_imports(tree: ast.Module) -> dict[str, str]:
+    """Module-level imports from anything other than sqlalchemy and alembic,
+    as local name → dotted path: ``import prefect`` → ``{"prefect":
+    "prefect"}``, ``import a.b as x`` → ``{"x": "a.b"}``, ``from a.b import C
+    as D`` → ``{"D": "a.b.C"}``. The type resolver uses it to recognize a
+    project's own TypeDecorator classes."""
+    imports: dict[str, str] = {}
+
+    def _skipped(module: str) -> bool:
+        root = module.split(".")[0]
+        return root in ("sqlalchemy", "alembic")
+
+    for stmt in tree.body:
+        if isinstance(stmt, ast.Import):
+            for alias in stmt.names:
+                if _skipped(alias.name):
+                    continue
+                if alias.asname:
+                    imports[alias.asname] = alias.name
+                else:
+                    root = alias.name.split(".")[0]
+                    imports[root] = root
+        elif isinstance(stmt, ast.ImportFrom) and stmt.module and stmt.level == 0:
+            if _skipped(stmt.module):
+                continue
+            for alias in stmt.names:
+                if alias.name != "*":
+                    imports[alias.asname or alias.name] = f"{stmt.module}.{alias.name}"
+    return imports
 
 
 def _collect_module_constants(tree: ast.Module) -> dict[str, object]:
@@ -702,7 +744,11 @@ def _walk_for(stmt: ast.For, batch_table: str | None, ctx: _WalkContext) -> None
     # Non-literal — descend so inner ops are still processed, but emit
     # the loop-level note explaining why confidence should drop.
     body_before = len(ctx.operations)
-    _walk_statements(stmt.body, batch_table, ctx)
+    ctx.unresolved_loop_depth += 1
+    try:
+        _walk_statements(stmt.body, batch_table, ctx)
+    finally:
+        ctx.unresolved_loop_depth -= 1
     body_tables = _literal_tables_in_body(stmt.body, ctx.op_aliases)
     if ctx.operations[body_before:] or body_tables:
         # Only emit the note if the loop actually contains op calls —
@@ -1039,6 +1085,12 @@ def _resolve_call_expr(call: ast.Call, batch_table: str | None, ctx: _WalkContex
         if ctx.conditional_depth > 0:
             operation.conditional = True
         ctx.operations.append(operation)
+        if (
+            operation.op == "add_column"
+            and (operation.table is None or not operation.columns)
+            and ctx.unresolved_loop_depth == 0
+        ):
+            operation.unresolved.append(_unreadable_add_column_note(operation, source))
 
     # any receiver name in ``op_aliases`` resolves to
     # ``op``. The default alias set is just ``{"op"}``; the pre-pass
@@ -1072,6 +1124,23 @@ def _resolve_call_expr(call: ast.Call, batch_table: str | None, ctx: _WalkContex
         return
     # Not op, not inside a batch block — some other object's method. Not
     # a migration op; the walker leaves it alone.
+
+
+def _unreadable_add_column_note(operation: Operation, source: SourceLocation) -> Unresolved:
+    """An ``add_column`` whose table or column Gravitar cannot read carries a
+    note, so the column it may add is never dropped silently. The note lives
+    on the operation (it is still an applied op for the accounting identity)
+    and is unscoped: which findings it can explain is decided from the
+    unresolved addition the replay records for the same call."""
+    if operation.table is None:
+        return make_unresolved(
+            "non_literal_table", "add_column target table is not a string literal", source
+        )
+    return make_unresolved(
+        "non_literal_column",
+        f"add_column on {operation.table!r}: column is not a readable Column(...) call",
+        source,
+    )
 
 
 # Native ``op.*`` methods that resolve to an Operation handled by
@@ -1157,22 +1226,18 @@ def _resolve_batch_call(call: ast.Call, batch_table: str) -> Operation:
     line = call.lineno
 
     if method == "add_column":
-        column_arg = args[0] if args else None
-        spec = (
-            _resolve_column_call(column_arg)
-            if isinstance(column_arg, ast.Call) and _call_name(column_arg) == "Column"
-            else None
-        )
+        # ``batch_op.add_column(column)``: the column may be passed by keyword.
         return Operation(
             op="add_column",
             line=line,
             table=batch_table,
-            columns=[spec] if spec is not None else [],
+            columns=_add_column_specs(_call_arg(call, 0, "column")),
         )
 
     if method == "alter_column":
         column_name = _string_arg(args, 0)
         type_str: str | None = None
+        enum_name: str | None = None
         nullable: bool | None = None
         new_column_name: str | None = None
         for kw in call.keywords:
@@ -1182,6 +1247,7 @@ def _resolve_batch_call(call: ast.Call, batch_table: str) -> Operation:
                 # gate silently dropped class-form type_= and the column kept
                 # its old type.
                 type_str = normalize_ast_type(kw.value)
+                enum_name = ast_enum_name(kw.value)
             elif kw.arg == "nullable":
                 value = _literal(kw.value)
                 if isinstance(value, bool):
@@ -1198,6 +1264,7 @@ def _resolve_batch_call(call: ast.Call, batch_table: str) -> Operation:
             type=type_str,
             nullable=nullable,
             new_column_name=new_column_name,
+            enum_name=enum_name,
         )
 
     # drop_column is the only remaining handled method
@@ -1240,6 +1307,7 @@ def _resolve_column_call(call: ast.Call) -> ColumnSpec | None:
         return None
 
     type_str: str | None = None
+    enum_name: str | None = None
     for arg in call.args[1:]:
         # Class form: ``sa.Integer`` (ast.Attribute) or bare ``Integer`` (ast.Name)
         if isinstance(arg, (ast.Name, ast.Attribute)) and not isinstance(arg, ast.Call):
@@ -1250,6 +1318,7 @@ def _resolve_column_call(call: ast.Call) -> ColumnSpec | None:
             if call_name in types_module.NON_TYPE_CALL_NAMES:
                 continue
             type_str = normalize_ast_type(arg)
+            enum_name = ast_enum_name(arg)
             break
 
     primary_key = False
@@ -1266,14 +1335,39 @@ def _resolve_column_call(call: ast.Call) -> ColumnSpec | None:
         elif kw.arg == "type_" and type_str is None:
             # Explicit ``type_=`` kwarg — accepts Call or class form.
             type_str = normalize_ast_type(kw.value)
+            enum_name = ast_enum_name(kw.value)
     if nullable is None:
         # SQLAlchemy's own Column() default: primary-key columns are NOT NULL
         # unless nullable is set explicitly.
         nullable = not primary_key
 
     return ColumnSpec(
-        name=name, type=type_str or "unknown:missing", nullable=nullable, primary_key=primary_key
+        name=name,
+        type=type_str or "unknown:missing",
+        nullable=nullable,
+        primary_key=primary_key,
+        enum_name=enum_name,
     )
+
+
+def _call_arg(call: ast.Call, index: int, keyword: str) -> ast.expr | None:
+    """The argument at position ``index``, or the one passed as ``keyword=``."""
+    if len(call.args) > index:
+        return call.args[index]
+    for kw in call.keywords:
+        if kw.arg == keyword:
+            return kw.value
+    return None
+
+
+def _add_column_specs(column_arg: ast.expr | None) -> list[ColumnSpec]:
+    """The column an ``add_column`` call adds, or an empty list when it is not
+    a readable ``Column(...)`` call (the caller records a note for that)."""
+    if isinstance(column_arg, ast.Call) and _call_name(column_arg) == "Column":
+        spec = _resolve_column_call(column_arg)
+        if spec is not None:
+            return [spec]
+    return []
 
 
 def _string_arg(args: list[ast.expr], index: int) -> str | None:
@@ -1332,21 +1426,20 @@ def _resolve_call(call: ast.Call) -> Operation:
         return Operation(op=op_name, line=line, table=_string_arg(args, 0), columns=columns)
 
     if op_name == "add_column":
-        column_arg = args[1] if len(args) > 1 else None
-        spec = (
-            _resolve_column_call(column_arg)
-            if isinstance(column_arg, ast.Call) and _call_name(column_arg) == "Column"
-            else None
-        )
+        # ``op.add_column(table_name, column)``: both may be passed by keyword.
+        table_arg = _call_arg(call, 0, "table_name")
+        column_arg = _call_arg(call, 1, "column")
+        table_value = _literal(table_arg) if table_arg is not None else None
         return Operation(
             op=op_name,
             line=line,
-            table=_string_arg(args, 0),
-            columns=[spec] if spec is not None else [],
+            table=table_value if isinstance(table_value, str) else None,
+            columns=_add_column_specs(column_arg),
         )
 
     if op_name == "alter_column":
         type_str: str | None = None
+        enum_name: str | None = None
         nullable: bool | None = None
         new_column_name: str | None = None
         for kw in call.keywords:
@@ -1356,6 +1449,7 @@ def _resolve_call(call: ast.Call) -> Operation:
                 # gate silently dropped class-form type_= and the column kept
                 # its old type.
                 type_str = normalize_ast_type(kw.value)
+                enum_name = ast_enum_name(kw.value)
             elif kw.arg == "nullable":
                 value = _literal(kw.value)
                 if isinstance(value, bool):
@@ -1372,6 +1466,7 @@ def _resolve_call(call: ast.Call) -> Operation:
             type=type_str,
             nullable=nullable,
             new_column_name=new_column_name,
+            enum_name=enum_name,
         )
 
     if op_name == "drop_column":
@@ -1402,7 +1497,7 @@ def _resolve_call(call: ast.Call) -> Operation:
 
     # Unrecognized op.* call: carries no structured data. build_migration_schema's
     # _apply_operations skips it (no handler registered) and it isn't "execute",
-    # so it's silently inert rather than an error — same as pre-Milestone-10.
+    # so it's silently inert rather than an error, as before.
     return Operation(op=op_name, line=line)
 
 

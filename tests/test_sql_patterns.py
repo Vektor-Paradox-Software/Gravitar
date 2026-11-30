@@ -95,3 +95,74 @@ def test_tokenizer_never_raises_on_arbitrary_text(sql: str) -> None:
 @given(st.text(max_size=200))
 def test_match_never_raises_on_arbitrary_text(sql: str) -> None:
     match(sql)  # must not raise
+
+
+# --- Table rename, enum label addition, and what unapplied SQL can explain ---
+
+
+def test_rename_table_pattern() -> None:
+    from gravitar.analysis.sql_patterns import SqlMatch, match
+
+    assert match("ALTER TABLE block_data\n RENAME TO block;") == SqlMatch(
+        "sql:rename_table", table="block_data", new_table="block"
+    )
+    assert match('ALTER TABLE IF EXISTS ONLY "a" RENAME TO "b"') == SqlMatch(
+        "sql:rename_table", table="a", new_table="b"
+    )
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "ALTER TABLE public.a RENAME TO b",  # schema-qualified
+        "ALTER TABLE a RENAME COLUMN x TO y",
+        "ALTER INDEX a RENAME TO b",
+        "ALTER TABLE a RENAME TO b; ALTER TABLE b RENAME TO c",  # several statements
+    ],
+)
+def test_rename_table_pattern_rejects_other_shapes(sql: str) -> None:
+    from gravitar.analysis.sql_patterns import match
+
+    result = match(sql)
+    assert result is None or result.pattern_id != "sql:rename_table"
+
+
+def test_enum_add_value_pattern() -> None:
+    from gravitar.analysis.sql_patterns import EnumAddValue, match_enum_add_value
+
+    assert match_enum_add_value("ALTER TYPE state_type ADD VALUE IF NOT EXISTS 'CRASHED';") == (
+        EnumAddValue("state_type", "CRASHED")
+    )
+    assert match_enum_add_value("ALTER TYPE s ADD VALUE 'it''s' BEFORE 'A'") == EnumAddValue(
+        "s", "it's"
+    )
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "ALTER TYPE s RENAME VALUE 'A' TO 'B'",
+        "ALTER TYPE s ADD VALUE label",  # not a string literal
+        "ALTER TYPE public.s ADD VALUE 'A'",
+        "ALTER TYPE s ADD VALUE 'A' AFTER",
+        "ALTER TYPE s ADD VALUE 'A'; ALTER TYPE s ADD VALUE 'B'",
+    ],
+)
+def test_enum_add_value_rejects_other_shapes(sql: str) -> None:
+    from gravitar.analysis.sql_patterns import match_enum_add_value
+
+    assert match_enum_add_value(sql) is None
+
+
+def test_uncertain_scope() -> None:
+    from gravitar.analysis.sql_patterns import uncertain_scope
+
+    scope = uncertain_scope(
+        "ALTER TABLE public.a RENAME TO b; ALTER TYPE s RENAME VALUE 'x' TO 'y'"
+    )
+    assert scope.renamed_tables == {"a", "b"}
+    assert scope.enum_types == {"s"}
+    assert uncertain_scope("ALTER TABLE t RENAME COLUMN a TO b").column_tables == {"t"}
+    assert not uncertain_scope("ALTER INDEX a RENAME TO b")
+    assert not uncertain_scope("ALTER TABLE t RENAME CONSTRAINT a TO b")
+    assert not uncertain_scope("CREATE INDEX ix ON t (a)")

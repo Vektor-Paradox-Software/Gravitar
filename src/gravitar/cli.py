@@ -145,7 +145,9 @@ def _analyze_tree(
         )
     findings = compare_schemas(model_schema, migration_result.schema) + migration_result.findings
     findings = demote_explained_findings(findings, migration_result.taint)
-    findings = mark_indeterminate(findings, migration_result.unresolved_additions)
+    findings = mark_indeterminate(
+        findings, migration_result.unresolved_additions, migration_result.uncertain_raw_sql
+    )
     findings = apply_reliability(findings, feedback_store.db_path_for(repo_path))
     tables_analyzed = len(model_schema)
     columns_analyzed = sum(len(table["columns"]) for table in model_schema.values())

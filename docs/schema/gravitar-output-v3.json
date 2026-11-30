@@ -146,6 +146,7 @@
               "parse_error",
               "unreadable_revision",
               "dynamic_sql",
+              "raw_sql_unresolved",
               "django_op_unsupported",
               "import_cycle"
             ]

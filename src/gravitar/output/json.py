@@ -70,12 +70,16 @@ def format_json(
     indeterminate = sum(
         1 for f in findings if f["kind"] == "indeterminate" and finding_id(f) not in baselined_set
     )
-    if errors or warnings or reviews:
+    if errors:
         status = "drift"
     elif indeterminate or coverage["revisions_skipped"] or unreadable_additions:
         # Unresolved analysis means the run cannot claim "clean". An
         # unreadable column addition could add a column the models lack.
+        # Matches the exit code: without a confirmed error, an incomplete
+        # analysis exits 11 whether or not warnings are present.
         status = "incomplete"
+    elif warnings or reviews:
+        status = "drift"
     elif findings:
         status = "drift"  # only baselined findings remain
     else:

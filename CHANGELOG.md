@@ -24,6 +24,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning:
   that then mismatches the model at full confidence.
 - Notes and findings from inlined helper code point at the helper's own lines.
 
+- `op.add_column(table_name=..., column=...)` and `batch_op.add_column(column=...)`
+  (keyword arguments) now add the column. Before, the call was ignored without
+  a note and the model column was reported as confirmed missing.
+- An `add_column` whose table or column Gravitar cannot read now always leaves
+  a note (`non_literal_table` or `non_literal_column`), so the model column it
+  may add is indeterminate instead of confirmed missing.
+- Raw SQL `ALTER TABLE <t> RENAME TO <new>` (optionally with `IF EXISTS` or
+  `ONLY`) is applied like `op.rename_table`.
+- Raw SQL `ALTER TYPE <enum> ADD VALUE '<label>'` (optionally with
+  `IF NOT EXISTS`, `BEFORE` or `AFTER`) adds the label to every column that
+  uses that enum type.
+- A `TypeDecorator` is read as the type it uses on PostgreSQL
+  (`load_dialect_impl`), on both sides. A migration that writes a project's own
+  TypeDecorator (`myapp.types.JSON()`) is resolved through the module the model
+  load already imported, instead of being read by its class name. Prefect's
+  `JSON` (JSONB on PostgreSQL) no longer mismatches models at full confidence.
+
 ### Added
 - The minimum supported SQLAlchemy is now 2.0.1 (was 2.0). SQLAlchemy 2.0.0
   cannot evaluate some `Mapped[Literal[...]]` model annotations. The test
@@ -34,6 +51,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning:
   `metadata.create_all()` before `alembic upgrade`.
 
 ### Changed
+- A literal raw-SQL table or column rename, or an `ALTER TYPE`, that Gravitar
+  cannot apply (for example a schema-qualified name) now records a
+  `raw_sql_unresolved` note. Findings it could explain become indeterminate:
+  missing and orphaned findings on the tables it names, and type mismatches on
+  the columns that use that enum type. Its warning stays. Other findings keep
+  their kind.
+- JSON `status` is `"incomplete"` whenever the run exits `11`, including when
+  warnings are also present (it was `"drift"` in that case).
 - A run that finds no model tables while the migrations create tables now
   exits with a configuration error (exit `2`) instead of reporting every
   migration table as drift.

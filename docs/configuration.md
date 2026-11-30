@@ -247,9 +247,10 @@ output. It only changes on a breaking change to the shape above. The JSON
 Schema for each version is in [docs/schema/](schema/); version 3 is current,
 and [docs/schema-migration.md](schema-migration.md) covers moving from 2. `status` is
 one of `"clean"` (no findings and nothing skipped), `"drift"` (at least one
-finding that is not indeterminate), `"incomplete"` (no other findings, but at
-least one indeterminate finding, a skipped migration file, or a migration that
-adds columns Gravitar could not read), or `"error"`
+confirmed error, or warning or review findings with nothing incomplete),
+`"incomplete"` (no confirmed error, but at least one indeterminate finding, a
+skipped migration file, or a migration that adds columns Gravitar could not
+read; warnings may also be present), or `"error"`
 (Gravitar couldn't complete the analysis). `summary.indeterminate` counts
 findings with `kind: "indeterminate"`.
 
