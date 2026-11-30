@@ -47,8 +47,8 @@ from pipeline_helpers import copy_fixture, run_check
 # Confidence band width for Scenario A. Set strictly tighter than one
 # ``UNRESOLVED_NODE_PENALTY`` (0.15) so a one-unresolved-node gap between
 # the Alembic and Django paths DOES break parity, as the parity rules
-# G5 flagged the old 0.15 tolerance as "exactly equals one node", a band
-# that can't distinguish "same" from "one node apart". The amendment's
+# A review flagged the old 0.15 tolerance as "exactly equals one node", a band
+# that can't distinguish "same" from "one node apart". The parity rule's
 # own specified value is 0.05.
 TOLERANCE = 0.05
 

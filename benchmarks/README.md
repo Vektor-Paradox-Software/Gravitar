@@ -38,7 +38,7 @@ by `triage.yml` — a run is never allowed to produce untagged items.
 - **Postgres autogenerate** (planned, scaffold in `oracle/alembic_oracle.py`):
   provision a fresh DB, run the project's migrations to head, call
   `alembic.autogenerate.compare_metadata`, map diffs to Gravitar
-  categories per the amendment table.
+  categories per the category table.
 
 Pick with `oracle_runner: static` (default) or `oracle_runner: postgres`.
 

@@ -344,7 +344,7 @@ def test_plan_trials_skipped_when_no_mutable_targets(tmp_path: Path) -> None:
 
 def test_mutation_types_match_spec_section_6_1() -> None:
     """enumerates exactly six mutation types. If this
-    tuple drifts without a spec amendment, the test flags it."""
+    tuple drifts without a deliberate change, the test flags it."""
     assert MUTATION_TYPES == (
         "drop_model_column",
         "add_model_column",

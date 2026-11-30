@@ -1,7 +1,7 @@
 """(subset): SARIF 2.1.0 output.
 
 Baseline/ratchet mode and ``--show-all`` are deferred — this file
-covers the straight SARIF emission path only. The amendment's
+covers the straight SARIF emission path only. The
 ``rank`` = confidence × 100 and ``kind: review`` for demoted findings
 are the load-bearing bits for GitHub Code Scanning integration, so the
 tests pin those explicitly.

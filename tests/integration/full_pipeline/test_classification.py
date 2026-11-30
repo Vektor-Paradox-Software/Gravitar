@@ -14,7 +14,7 @@ genuine behavior change: Scenario B's original claim ("matched scores
 higher than unmatched") no longer holds because neither path emits a
 finding at all.
 
-The *amendment-era* claim this file asserts is weaker but more accurate:
+The current claim this file asserts is weaker but more accurate:
 a matched ADD COLUMN modifies schema state so the migration-side column
 appears in the comparator's view of the world. The best test of that is
 not a finding count — it's the resulting schema state.
