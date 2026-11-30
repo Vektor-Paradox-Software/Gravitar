@@ -61,7 +61,7 @@ one ORM, not as a second production-grade integration.
 
 ## Known limitations
 
-Gravitar 0.1.0 is an early release. Know these limits before relying on it as a
+Gravitar 0.x is an early release. Know these limits before relying on it as a
 merge gate:
 
 - **What is compared.** Tables, columns, column types, nullability, and the
@@ -69,7 +69,9 @@ merge gate:
   constraints, server defaults, comments, views, triggers, and database-level
   enums are not compared, so drift in those objects is not reported.
 - **Databases and ORMs.** PostgreSQL type semantics only. SQLAlchemy 2.0.1 or
-  later, including SQLModel. If no model table is found while the
+  later, including SQLModel. Models must be declarative classes; tables
+  defined with `Table(...)` on a plain `MetaData` or mapped imperatively are
+  not read, and projects pinned to SQLAlchemy 1.x are not supported. If no model table is found while the
   migrations create tables, Gravitar stops with a configuration error
   instead of reporting drift.
 - **Schemas created outside migrations.** If your project creates its base
