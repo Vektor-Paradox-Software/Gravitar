@@ -122,7 +122,7 @@ def test_unimportable_default_models_raises_config_error(tmp_path: Path) -> None
         resolve_config(tmp_path, None)
 
 
-# --- unknown-key validation (Section 5) ---
+# --- unknown-key validation ---
 
 
 def _minimal_repo(tmp_path: Path) -> None:

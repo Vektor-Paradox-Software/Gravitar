@@ -19,7 +19,7 @@ def _source(file: str, line: int | None) -> SourceLocation:
 
 def compare_schemas(model_schema: Schema, migration_schema: Schema) -> list[DriftFinding]:
     """Compare ModelSchema and MigrationSchema, returning missing/orphaned/mismatch
-    findings (steps 1-4 of Section 3.3). Pre-sorted; merge in broken_chain findings
+    findings. Pre-sorted; merge in broken_chain findings
     and call `sort_findings` again if combining with those.
     """
     findings: list[DriftFinding] = []
@@ -163,7 +163,7 @@ def _compare_column_pair(
     findings: list[DriftFinding] = []
     column_name = model_col["name"]
 
-    # Section 5: a type either side couldn't normalize is reported as unknown_type
+    # a type either side couldn't normalize is reported as unknown_type
     # (a warning, not type_mismatch/error) — but see cli.py, which still treats it
     # as blocking for exit-code purposes ("treat as type mismatch, exit 1").
     column_source = _source(migration_col["source_file"], migration_col["source_line"])

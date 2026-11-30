@@ -74,7 +74,7 @@ class Evidence(TypedDict):
 
 
 UnresolvedReason = Literal[
-    # v1.0 Section 4 reasons:
+    # Original reasons:
     "non_literal_table",
     "non_literal_column",
     "non_literal_attribute",

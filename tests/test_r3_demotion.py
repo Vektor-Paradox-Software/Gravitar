@@ -1,4 +1,4 @@
-"""SPEC-16 Amendment v1.1 Decision #2 + R3: demote-only-when-explained.
+"""demote-only-when-explained.
 
 A finding whose table (or column) is in-scope for a scoped unresolved note
 gets demoted a tier (error/warning → review). Global (unscoped) notes
@@ -6,7 +6,7 @@ lower confidence only; they never demote. A demotion always shows the
 reason — ``demoted_from`` and ``explaining_notes`` are populated so the
 output can print "demoted from error → review (explained by abc123)".
 
-Also covers: Decision #1 (unknown_type no longer forces exit 1).
+Also covers: (unknown_type no longer forces exit 1).
 """
 
 from __future__ import annotations
@@ -106,7 +106,7 @@ def test_column_scoped_note_demotes_only_the_named_column() -> None:
 
 # --- Global (unscoped) notes never demote; they only lower confidence ---
 # (confidence lowering happens inside the comparator's unresolved_node
-# evidence contribution, not in this module — Decision #2 is explicit.)
+# evidence contribution, not in this module.)
 
 
 def test_global_note_never_demotes_any_finding() -> None:

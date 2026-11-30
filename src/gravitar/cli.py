@@ -452,7 +452,7 @@ def check_cmd(
 def _analyze_for_feedback(repo_path: Path) -> list[DriftFinding]:
     """Re-run the same analysis `check` uses, unfiltered and unsorted, so
     `feedback confirm`/`dismiss` can locate a finding by id. feedback.sqlite
-    stores only ids and pattern_ids (Section 3.1), not full finding data, so the
+    stores only ids and pattern_ids, not full finding data, so the
     finding itself is always looked up fresh against the current repo state
     rather than cached. It iterates every tree so a
     finding in a plugin/extra tree is still resolvable.

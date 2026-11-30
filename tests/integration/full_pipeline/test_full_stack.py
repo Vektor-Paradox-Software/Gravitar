@@ -5,7 +5,7 @@ fully-resolved op, a pattern-matched raw SQL op, and a genuinely unresolvable
 op in one migration file, and asserted three findings at three distinct
 confidence levels.
 
-Post-R12 (SPEC-16 amendment): the recognized ADD COLUMN raw-SQL op is now
+Now the recognized ADD COLUMN raw-SQL op is now
 applied to schema state (no finding), DML is inert (no finding), and
 dynamic SQL becomes a *note*, not a finding. The fixture's pipeline now
 produces: a missing_column finding (model declares ``extra`` but no op
@@ -40,7 +40,7 @@ def test_full_stack_fixture_produces_the_expected_findings_and_notes(tmp_path: P
 
 
 def test_full_stack_fixture_emits_a_dynamic_sql_note(tmp_path: Path) -> None:
-    """R12: ``op.execute(statement)`` — a non-literal argument — becomes a
+    """``op.execute(statement)`` — a non-literal argument — becomes a
     ``dynamic_sql`` note, not a 0.3-confidence broken_chain warning
     (which was false noise)."""
     repo = copy_fixture("full_stack_mixed", tmp_path)
@@ -52,7 +52,7 @@ def test_full_stack_fixture_emits_a_dynamic_sql_note(tmp_path: Path) -> None:
 
 
 def test_full_stack_fixture_reports_coverage(tmp_path: Path) -> None:
-    """T4: the coverage line is present. The revision has one note scoped
+    """the coverage line is present. The revision has one note scoped
     to it (dynamic_sql), so it counts as "partial"."""
     repo = copy_fixture("full_stack_mixed", tmp_path)
 
@@ -63,15 +63,15 @@ def test_full_stack_fixture_reports_coverage(tmp_path: Path) -> None:
     assert payload["coverage"]["revisions_fully_resolved"] == 0
 
 
-# --- SPEC-12 Amendment v1.1 §3 Scenario D extensions (G6) ---
+# --- Scenario D extensions ---
 
 
 def test_full_stack_fixture_findings_carry_tier_and_demotion_fields(
     tmp_path: Path,
 ) -> None:
-    """SPEC-12 Amendment G6: Scenario D's observable contract now
+    """Scenario D's observable contract now
     includes the tier (kind) + demotion reason per finding, not just
-    the finding category/confidence. Pre-amendment the test asserted
+    the finding category/confidence. Previously the test asserted
     three confidence levels only, which couldn't catch an R3 regression
     that silently stopped tagging demotions."""
     repo = copy_fixture("full_stack_mixed", tmp_path)
@@ -88,8 +88,8 @@ def test_full_stack_fixture_findings_carry_tier_and_demotion_fields(
 
 
 def test_full_stack_fixture_summary_counts_match_findings(tmp_path: Path) -> None:
-    """SPEC-12 Amendment G6: the summary's per-tier counts must match
-    the per-finding tiers. Pre-amendment the summary could silently
+    """the summary's per-tier counts must match
+    the per-finding tiers. Previously the summary could silently
     diverge if demotion/counting logic changed without a per-finding
     check."""
     repo = copy_fixture("full_stack_mixed", tmp_path)
@@ -109,7 +109,7 @@ def test_full_stack_fixture_summary_counts_match_findings(tmp_path: Path) -> Non
 
 
 def test_full_stack_fixture_note_reasons_are_declared_set(tmp_path: Path) -> None:
-    """SPEC-12 Amendment §3 parity assertion: the *set* of note reasons
+    """parity assertion: the *set* of note reasons
     must be stable. If a future change swaps 'dynamic_sql' for a
     'raw_sql_unparseable' note, that would be visible drift the test
     should catch, not a silent reshuffle."""

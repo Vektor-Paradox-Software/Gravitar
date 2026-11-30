@@ -9,7 +9,7 @@ def test_db_path_for_is_dotgravitar_feedback_sqlite_under_repo_root(tmp_path: Pa
     assert db_path_for(tmp_path) == tmp_path / ".gravitar" / "feedback.sqlite"
 
 
-# --- Section 5 failure mode: missing/corrupt DB never blocks a run ---
+# --- missing/corrupt DB never blocks a run ---
 
 
 def test_pattern_counts_on_missing_database_returns_empty(tmp_path: Path) -> None:
@@ -67,7 +67,7 @@ def test_confirm_and_dismiss_counts_accumulate_independently(tmp_path: Path) -> 
 
 
 def test_different_patterns_accumulate_into_separate_buckets(tmp_path: Path) -> None:
-    """Section 5: two pattern_ids must never collapse into the same bucket."""
+    """two pattern_ids must never collapse into the same bucket."""
     db_path = tmp_path / ".gravitar" / "feedback.sqlite"
 
     record_outcome(db_path, "a", "sql:add_column", "confirmed")

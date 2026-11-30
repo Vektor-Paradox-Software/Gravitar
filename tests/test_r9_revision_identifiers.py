@@ -1,4 +1,4 @@
-"""SPEC-16 Amendment R9: revision/down_revision parsing.
+"""revision/down_revision parsing.
 
 Alembic shipped a new default template in 1.11 that writes the revision
 identifiers as annotated assignments — `revision: str = "..."` and
@@ -119,7 +119,7 @@ def upgrade() -> None:
     assert rev.down_revision == ["0001", "0002"]
 
 
-# --- Section D (R9): unreadable revision yields a note ---
+# --- Section D: unreadable revision yields a note ---
 
 
 def test_file_with_down_revision_but_no_revision_yields_a_note(tmp_path: Path) -> None:

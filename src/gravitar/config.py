@@ -30,7 +30,7 @@ _DEFAULT_CHECKS: dict[str, bool] = {
     "broken_chain": True,
 }
 
-# The full .gravitar.yml schema (Section 2.2): top-level section -> its known keys.
+# The full .gravitar.yml schema: top-level section -> its known keys.
 # ``alembic.versions_dir`` is no-ini support — projects such
 # as Flask-Migrate ship no alembic.ini, so users point directly at the versions
 # directory. ``trees:`` is the multi-tree key. ``types:`` is
@@ -122,7 +122,7 @@ def resolve_config(repo_path: Path, config_override: Path | None) -> ResolvedCon
     the config file nor the default repository conventions resolve successfully,
     or if the config file itself is malformed or contains unknown keys.
 
-    A `django:` section switches the whole repository to Django mode (Section 4);
+    A `django:` section switches the whole repository to Django mode;
     absent, Gravitar assumes Alembic, unchanged from pre-Milestone-10 behavior.
     """
     config_path = config_override or (repo_path / ".gravitar.yml")

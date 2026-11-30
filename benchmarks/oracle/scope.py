@@ -1,4 +1,4 @@
-"""SPEC-18 §3.2 scope boundary — deductions applied to BOTH sides
+"""scope boundary — deductions applied to BOTH sides
 before scoring.
 
 Gravitar does not compare these categories today, so a diff from

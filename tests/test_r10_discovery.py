@@ -1,4 +1,4 @@
-"""SPEC-16 Amendment R10 (subset): discovery improvements.
+"""(subset): discovery improvements.
 
 Three scenarios that pre-R10 caused silent or loud
 failures on the pinned corpus:

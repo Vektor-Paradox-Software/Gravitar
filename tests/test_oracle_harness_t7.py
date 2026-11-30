@@ -1,4 +1,4 @@
-"""SPEC-18 T7 tests: mainline mutations.
+"""tests: mainline mutations.
 
 Each mutation type gets its own test exercising both the planner
 (which mutation got chosen, with what args) and the applier (did
@@ -312,7 +312,7 @@ def test_plan_trials_returns_n_trials_each_with_a_seed(tmp_path: Path) -> None:
 
 
 def test_plan_trials_is_deterministic_byte_for_byte(tmp_path: Path) -> None:
-    """SPEC §10 reproducibility: two runs with the same inputs
+    """reproducibility: two runs with the same inputs
     produce identical trial plans."""
     path = _write_models(
         tmp_path,
@@ -343,7 +343,7 @@ def test_plan_trials_skipped_when_no_mutable_targets(tmp_path: Path) -> None:
 
 
 def test_mutation_types_match_spec_section_6_1() -> None:
-    """SPEC-18 §6.1 enumerates exactly six mutation types. If this
+    """enumerates exactly six mutation types. If this
     tuple drifts without a spec amendment, the test flags it."""
     assert MUTATION_TYPES == (
         "drop_model_column",

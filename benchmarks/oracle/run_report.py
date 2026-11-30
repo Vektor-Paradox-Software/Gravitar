@@ -1,9 +1,9 @@
-"""SPEC-18 T0 skeleton: emit the summary.json shape without the Postgres
-oracle (which is T1). The keys are the ones Section 8 declares; v2
-tickets fill in the values.
+"""skeleton: emit the summary.json shape without the Postgres
+oracle (which is T1). The keys are the summary keys; later
+versions fill in the values.
 
 Named `run_report.py` (not `report.py`) to avoid colliding with the
-pre-SPEC-18 `benchmarks/report.py` from the simple-oracle harness —
+older `benchmarks/report.py` from the simple-oracle harness —
 both are importable alongside each other during the transition period.
 """
 
@@ -29,9 +29,9 @@ def _gravitar_commit() -> str:
 
 
 def empty_summary(units: list[ProjectUnit], *, run_id: str | None = None) -> dict[str, Any]:
-    """Build the SPEC-18 §8 summary.json shape with placeholder values.
+    """Build the summary.json shape with placeholder values.
     Keys sorted; times redacted to the run_id so byte-identical input
-    produces byte-identical output (§10 reproducibility rule)."""
+    produces byte-identical output (reproducibility rule)."""
     return {
         "corpus_commit": "unknown",
         "gate_decision": "pending",
@@ -75,6 +75,6 @@ def empty_summary(units: list[ProjectUnit], *, run_id: str | None = None) -> dic
 
 def write_summary(summary: dict[str, Any], out_path: Path) -> None:
     """Write summary.json with sorted keys so two runs on identical
-    inputs produce byte-identical files (SPEC-18 §10)."""
+    inputs produce byte-identical files."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")

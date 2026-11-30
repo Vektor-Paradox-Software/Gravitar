@@ -1,8 +1,8 @@
-"""SPEC-17 F-18: booby-trapped module.
+"""F-18: booby-trapped module.
 
 The point of the fixture is proof-by-absence: a static reader that
 only ``ast.parse``s this file never fires the sentinel. S1 collects
-+ parses but does not execute; the audit-hook test (§8) checks for
++ parses but does not execute; the audit-hook test checks for
 ``exec`` events on this file, and the booby trap verifies that
 assertion is real — any ``exec`` of this file would:
   - write a sentinel file to disk,

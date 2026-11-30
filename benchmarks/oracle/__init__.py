@@ -1,4 +1,4 @@
-"""Oracle runners for the benchmark harness. SPEC-16 R0.
+"""Oracle runners for the benchmark harness.
 
 An oracle produces the ground-truth list of drifts for one project.
 Each runner is a plain function ``load_oracle(project) -> list[OracleFinding]``.

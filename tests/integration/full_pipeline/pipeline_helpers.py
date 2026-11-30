@@ -15,12 +15,12 @@ rather than in-process (CliRunner or direct function calls), for two reasons:
 
 1. Django's app registry is a process-global singleton that can't be
    reconfigured with a different app list within one process (established in
-   Milestone 10's test suite) — this integration suite exercises several
+   the Django test suite) — this integration suite exercises several
    different Django fixtures across Scenarios A and C, so in-process
    invocation would make later fixtures fail against the first one's app
    config. A fresh interpreter per invocation sidesteps that entirely.
 2. It's the most faithful possible test of "the pipeline running end to end"
-   — the actual thing Section 1 says this milestone needs to prove — since
+   — the actual thing this suite needs to prove — since
    it exercises the exact code path a real user's terminal invocation does,
    config resolution and all, not just the library functions underneath it.
 
@@ -28,10 +28,10 @@ Every fixture is copied into `tmp_path` before use, never analyzed in place:
 `gravitar feedback confirm/dismiss` (Scenario C) creates `.gravitar/
 feedback.sqlite` under the repo root, and `tests/integration/full_pipeline/
 fixtures/` is a tracked directory that must never get a stray file written
-into it by a test run (Section 6: each test needs an isolated, temporary
+into it by a test run (each test needs an isolated, temporary
 feedback store, never the developer's real one — copying into tmp_path is
 what makes that isolation automatic, the same pattern established in
-Milestone 9's test_cli.py).
+test_cli.py).
 """
 
 from __future__ import annotations

@@ -21,7 +21,7 @@ reason to require a sandbox.
 Scoped to a single Django app (Non-goals: "not full Django ORM/migration
 feature coverage") — `dependencies` entries naming a different app are
 silently dropped rather than followed; resolving another app's migration
-graph is out of scope for Milestone 10. ``AddIndex``/``RemoveIndex`` are
+graph is out of scope. ``AddIndex``/``RemoveIndex`` are
 recognized as known-inert — Gravitar's `Schema` has no index concept, same as
 Alembic's `op.create_index` today. Everything
 else — `RunSQL`, `RunPython`, `SeparateDatabaseAndState`, custom plugin ops
@@ -46,7 +46,7 @@ def table_name(app_label: str, model_name: str) -> str:
     """Django's default `db_table` naming convention: `<app_label>_<model>`,
     both lowercased — used because migration operations carry only the bare
     model name, not the live model class (which would know a custom
-    `Meta.db_table` override; out of scope for Milestone 10's bounded parser).
+    `Meta.db_table` override; out of scope for this bounded parser).
     """
     return f"{app_label}_{model_name.lower()}"
 

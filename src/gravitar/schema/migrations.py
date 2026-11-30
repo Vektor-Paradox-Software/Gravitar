@@ -303,7 +303,7 @@ def _ancestors_of(head: str, by_id: dict[str, Revision], reachable: set[str]) ->
 
 
 def _disagreement_findings(heads: list[str], head_schemas: dict[str, Schema]) -> list[DriftFinding]:
-    """Section 5: branching is legal, but if two heads disagree on a shared
+    """branching is legal, but if two heads disagree on a shared
     table/column's state, that's a broken_chain finding, not silently unioned.
     """
     findings: list[DriftFinding] = []
@@ -822,10 +822,10 @@ def build_migration_schema(revisions: list[Revision]) -> tuple[Schema, list[Drif
 
 
 def _raw_sql_finding_for(revision: Revision, op: Operation, schema: Schema) -> DriftFinding:
-    """Classify a single `op.execute(...)` call (Section 5) against the final schema
+    """Classify a single `op.execute(...)` call against the final schema
     state and build the finding it should contribute. A matched pattern whose
     table/column isn't present in `schema` is a distinct, lower-confidence finding
-    (Section 6's "orphaned reference" failure mode) rather than a silently accepted
+    rather than a silently accepted
     match.
     """
     if op.raw_sql is None:

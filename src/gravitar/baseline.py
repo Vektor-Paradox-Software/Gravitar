@@ -9,7 +9,7 @@ current state as the floor, then ratchet from there.
 
 Stored as JSON at ``<repo>/.gravitar/baseline.json`` by default. Finding
 identity is :func:`gravitar.feedback.ids.finding_id` (stable across
-runs; see Section 3.1), so a baseline survives refactors that don't
+runs), so a baseline survives refactors that don't
 move the drift itself.
 """
 

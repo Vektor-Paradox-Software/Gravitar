@@ -19,7 +19,7 @@ from dataclasses import dataclass
 # any other single non-space character. Every character in the input is consumed by
 # some alternative, so this never raises and never loops without making progress;
 # SQL it can't make sense of just degrades into tokens that fail every pattern
-# below (Section 6's first failure mode: no-match, never a crash).
+# below.
 _TOKEN_RE = re.compile(r"""'(?:[^']|'')*'|"[^"]*"|[(),;]|[A-Za-z_][A-Za-z0-9_.]*|\S""", re.VERBOSE)
 
 
@@ -128,7 +128,7 @@ _MATCHERS = [
 
 
 def match(sql: str) -> SqlMatch | None:
-    """Match a raw SQL string against the Section 5 pattern library.
+    """Match a raw SQL string against the pattern library.
 
     Returns None on no match — including for SQL the tokenizer can't make sense
     of — never raises.

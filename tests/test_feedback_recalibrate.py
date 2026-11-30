@@ -100,7 +100,7 @@ def test_recalibrated_confidence_never_exceeds_one(tmp_path: Path) -> None:
 def test_dismissing_partial_findings_does_not_affect_resolved_findings_g4(
     tmp_path: Path,
 ) -> None:
-    """SPEC-12 Amendment v1.1 G4: a dismissed partial-resolution finding
+    """a dismissed partial-resolution finding
     (``kind="review"``, demoted by R3 taint) must NOT lower reliability
     for a fully-resolved finding of the same category. Pre-G4 they shared
     pattern_id ``"ast:<category>"`` and dismissals bled across — the exact

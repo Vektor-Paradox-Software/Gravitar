@@ -1,10 +1,10 @@
-"""SPEC-15 M20: tests for the real-world validation harness.
+"""M20: tests for the real-world validation harness.
 
 The harness is a wrapper around ``gravitar check`` plus report
 generation. These tests exercise the wrapper mechanics — repo
 resolution, seed-drift application, report shape — against local
 synthetic repos so the suite stays fast and offline. Real cloning +
-real repos belong in M21 integration runs (SPEC-15 §4.1), not here.
+real repos belong in M21 integration runs, not here.
 """
 
 from __future__ import annotations
@@ -200,7 +200,7 @@ def test_build_report_includes_seed_drift_metadata() -> None:
 
 
 def test_render_markdown_lists_findings_as_review_rows() -> None:
-    """SPEC-15 §4.1: the harness surfaces findings for manual review, so
+    """the harness surfaces findings for manual review, so
     the markdown must list every finding — never suppress one."""
     report = _HARNESS._build_report(
         "repo-x",
@@ -335,7 +335,7 @@ def test_main_applies_seed_drift_and_reports_the_added_finding(tmp_path: Path) -
 
 
 def test_harness_exit_zero_even_on_drift(tmp_path: Path) -> None:
-    """SPEC-15 §6: the harness produces a report for review, not a CI
+    """the harness produces a report for review, not a CI
     gate — its own exit code is 0 whether the check found drift or not."""
     repo = tmp_path / "repo"
     repo.mkdir()

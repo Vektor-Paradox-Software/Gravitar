@@ -101,8 +101,8 @@ def test_check_no_color_has_no_ansi_codes() -> None:
 
 
 def test_check_model_import_error_exits_analysis_error(tmp_path: Path) -> None:
-    """An exception during import other than ImportError (Section 5 gives this its
-    full treatment in Milestone 5) must still fail closed, not crash."""
+    """An exception during import other than ImportError (handled in
+    full elsewhere) must still fail closed, not crash."""
     (tmp_path / "models").mkdir()
     (tmp_path / "models" / "__init__.py").write_text("raise RuntimeError('boom')\n")
     (tmp_path / "alembic.ini").write_text("[alembic]\nscript_location = .\n")
@@ -135,7 +135,7 @@ def test_check_invalid_migration_syntax_surfaces_as_a_parse_error_note(tmp_path:
     # The failure is still visible — surfaced as a parse_error note, not hidden.
     assert "0001_broken.py" in result.output
     assert "parse_error" in result.output
-    # Coverage reports the file as skipped (T4).
+    # Coverage reports the file as skipped.
     assert "1 skipped" in result.output
 
 
@@ -181,7 +181,7 @@ def test_check_unknown_type_with_warnings_as_nonzero_exits_ten() -> None:
 
 
 def test_check_inert_dml_in_raw_sql_fixture_produces_no_finding() -> None:
-    """SPEC-16 amendment R12: ``op.execute("UPDATE ...")`` is DML — classified
+    """``op.execute("UPDATE ...")`` is DML — classified
     as inert, no finding emitted. Pre-R12 this fixture produced a broken_chain
     warning with ``any table may be affected`` noise."""
     result = CliRunner().invoke(main, ["check", str(FIXTURES / "raw_sql"), "--no-color"])
@@ -221,7 +221,7 @@ def test_check_exclude_tables_via_gravitar_yml(tmp_path: Path) -> None:
     )
     (tmp_path / "alembic.ini").write_text("[alembic]\nscript_location = .\n")
     (tmp_path / "versions").mkdir()
-    # SPEC-16 R10: a non-empty versions dir is required (zero revisions is
+    # a non-empty versions dir is required (zero revisions is
     # a tool error). A minimal no-op revision keeps this test's intent
     # (exclude tmp_* so no drift reported) while satisfying the gate.
     (tmp_path / "versions" / "0001_empty.py").write_text(_minimal_revision())

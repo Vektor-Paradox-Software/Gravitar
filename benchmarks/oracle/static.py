@@ -1,4 +1,4 @@
-"""Static YAML oracle runner. SPEC-16 R0.
+"""Static YAML oracle runner.
 
 Loads a hand-authored list of expected drifts from a YAML file.
 Format:

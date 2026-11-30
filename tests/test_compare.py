@@ -139,7 +139,7 @@ def test_findings_sorted_by_category_then_table_then_column() -> None:
     ]
 
 
-# --- unknown_type (Section 5) ---
+# --- unknown_type ---
 
 
 def test_unknown_type_on_model_side() -> None:

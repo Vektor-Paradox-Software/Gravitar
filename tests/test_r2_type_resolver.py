@@ -1,4 +1,4 @@
-"""SPEC-16 Amendment R2 + R13 (subset): type resolver.
+"""+ R13 (subset): type resolver.
 
 The pattern-shaped type-side failures responsible for most non-batch
 false positives seen on real projects:
@@ -143,7 +143,7 @@ def test_unmapped_type_name_still_returns_unknown() -> None:
 
 
 def test_type_decorator_unwraps_to_impl() -> None:
-    """Pre-R13: a project's ``class JSONEncoded(TypeDecorator): impl = JSON``
+    """Previously a project's ``class JSONEncoded(TypeDecorator): impl = JSON``
     resolved to ``unknown:JSONEncoded`` even though its impl was a
     supported type. R13 unwraps one layer."""
 
@@ -196,7 +196,7 @@ def test_column_with_foreign_key_as_second_arg_still_picks_the_type() -> None:
 
 def test_column_with_only_foreign_key_leaves_type_unresolved() -> None:
     """A column with no explicit type AND a ForeignKey leaves the type
-    unresolved (``unknown:missing``) — the SPEC-16 v1.0 ticket's
+    unresolved (``unknown:missing``) — the original
     expectation. Pre-R2 this reported ``unknown:ForeignKey``, which
     looked like a type-mismatch failure instead of an unresolved one."""
     from gravitar.schema.parsers.alembic_parser import _resolve_column_call

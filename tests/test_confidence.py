@@ -134,7 +134,7 @@ def test_base_confidence_matches_score_finding_with_no_adjustments() -> None:
 # --- End-to-end: every finding produced by the real pipeline carries a score in
 # [0, 1] and a non-empty evidence trail; the v1 fixtures' fully-resolved findings
 # score at 1.0, and the not-yet-classified raw_sql fixture's broken_chain finding
-# scores low (Milestone 8 raises it via corroboration_bonus). ---
+# scores low (corroboration_bonus raises it). ---
 
 
 @pytest.mark.parametrize(
@@ -153,7 +153,7 @@ def test_every_finding_has_confidence_and_evidence(
 
 
 def test_raw_sql_fixture_is_inert_under_r12(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Pre-R12: the ``op.execute("UPDATE ...")`` here produced a 0.3-confidence
+    """Previously the ``op.execute("UPDATE ...")`` here produced a 0.3-confidence
     broken_chain warning (noise). Post-R12 the DML is correctly classified as
     inert — no finding, no note. The old test is kept as a baseline so we
     notice if the classification ever regresses to generating noise."""
@@ -187,7 +187,7 @@ def test_unknown_type_fixture_scores_at_half_confidence(monkeypatch: pytest.Monk
 def test_matched_create_index_still_scores_above_unmatched_dml(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Pre-R12: matched CREATE INDEX = 0.5 confidence, DML = 0.3. Post-R12:
+    """Previously matched CREATE INDEX = 0.5 confidence, DML = 0.3. Now:
     DML is inert (no finding at all); CREATE INDEX is matched but Gravitar's
     Schema has no index concept, so the warning finding is still emitted
     (correct — the user should still see "I noticed this but I don't model

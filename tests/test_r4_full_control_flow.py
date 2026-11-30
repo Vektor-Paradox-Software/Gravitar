@@ -1,4 +1,4 @@
-"""SPEC-16 Amendment R4 (full): constant folding + conditional branches
+"""constant folding + conditional branches
 + in-file helper inlining with recursion guard.
 
 The R4 subset covered loop unroll and external_call notes. R4 full
@@ -123,7 +123,7 @@ def upgrade() -> None:
     revision = parse_revision_file(path)
 
     # The call reaches _resolve_call with table=None because TABLE_NAME
-    # didn't fold. We still get an Operation (T1), just with no table.
+    # didn't fold. We still get an Operation, just with no table.
     create_ops = [op for op in revision.operations if op.op == "create_table"]
     assert len(create_ops) == 1
     assert create_ops[0].table is None
@@ -134,7 +134,7 @@ def upgrade() -> None:
 
 def test_if_branch_ops_marked_conditional(tmp_path: Path) -> None:
     """Ops produced inside an ``if``/``else`` body are flagged
-    ``conditional=True``. The comparator still sees them (T1), but a
+    ``conditional=True``. The comparator still sees them, but a
     taint-aware consumer can treat them differently."""
     path = tmp_path / "0001_if.py"
     _write(

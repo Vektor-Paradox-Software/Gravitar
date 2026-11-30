@@ -1,4 +1,4 @@
-"""SPEC-17 F-20: star import with and without __all__.
+"""F-20: star import with and without __all__.
 
 - ``shared`` defines ``__all__ = ["ExportedBase"]``; a star-import
   from it is resolvable through the symbol table.

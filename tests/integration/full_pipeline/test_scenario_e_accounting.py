@@ -1,4 +1,4 @@
-"""Scenario E (SPEC-12 Amendment v1.1 §3): accounting identity.
+"""Scenario E: accounting identity.
 
 The transparency invariant T1 ("No silent skips") is testable:
     ``nodes_seen == applied + inert_count + noted``
@@ -13,7 +13,7 @@ indexes, constraints, bulk inserts), or noted (an ``Unresolved`` note
 flagging what the parser couldn't fully resolve).
 
 Pre-E, native ``op.*`` calls not in the handler table passed through
-silently — a T1 gap my earlier SPEC-16 commits left open. The
+silently — a T1 gap earlier commits left open. The
 prerequisite commit added a known-inert list and an ``unrecognized_op``
 note for anything else, so this invariant can now actually hold.
 """

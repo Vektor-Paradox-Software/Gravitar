@@ -1,24 +1,24 @@
-"""SPEC-18 §6.2 hard-seed mutations.
+"""hard-seed mutations.
 
 Where mainline seeds drift as a straightforward model edit, hard
 seeds plant drift *and* rewrite one of the project's migrations so
 that resolving the drift requires surviving a hard code path:
 
 - `batch_alter_table`: a resolved `op.add_column(...)` becomes
-  `with op.batch_alter_table(T) as b: b.add_column(...)` (SPEC-16 R1).
+  `with op.batch_alter_table(T) as b: b.add_column(...)`.
 - `loop`: `op.create_table("x", ...)` becomes
-  `for name in ("x",): op.create_table(name, ...)` (SPEC-16 R4 subset).
+  `for name in ("x",): op.create_table(name, ...)`.
 - `helper`: `op.add_column(T, Column(...))` becomes a module-level
   helper `def _add(op, t): op.add_column(t, ...)` plus `_add(op, T)`.
 - `RunSQL`: the Alembic op becomes an `op.execute("ALTER TABLE ...")`
-  so pattern matching has to recover the drift (SPEC-16 R12).
+  so pattern matching has to recover the drift.
 
 The matching model-side drift is planted the same way the mainline
 mutations plant theirs — same `apply_mutation` signatures. The hard-
 seed layer wraps the applier and ALSO rewrites one migration file.
 
 The bucket's recall number lives on `summary.json.roll_up.hard_recall`
-(SPEC §8). A regression on the hard code paths shows up here first
+. A regression on the hard code paths shows up here first
 because mainline seeds would still be caught by Gravitar's "basic"
 reader.
 """
@@ -66,7 +66,7 @@ class MigrationOp:
 
 
 def scan_migration_ops(path: Path) -> list[MigrationOp]:
-    """SPEC-18 §6.2 preface: a hard seed needs an existing resolved
+    """preface: a hard seed needs an existing resolved
     op to rewrite. This scanner finds the minimal set — ``op.<kind>(
     "<table>", ...)`` calls at the top level of ``upgrade()``, with
     both kind and table as literals. More complex shapes aren't
@@ -133,7 +133,7 @@ def plan_hard_mutation(
 
 class HardApplyError(RuntimeError):
     """Raised when the hard-seed rewriter can't realize a plan.
-    SPEC §2.7 — the harness turns this into an ``unrunnable`` trial
+    — the harness turns this into an ``unrunnable`` trial
     rather than a silent skip."""
 
 
@@ -216,7 +216,7 @@ def _append_helper_def(lines: list[str], table: str) -> None:
 
 def _wrap_run_sql(line: str, indent: str) -> str:
     """Replace a resolved op with an ``op.execute("ALTER TABLE
-    ...")`` so pattern matching (R12) has to recover it."""
+    ...")`` so pattern matching has to recover it."""
     body = line.strip()
     if body.startswith("op.add_column("):
         return f'{indent}op.execute("ALTER TABLE widgets ADD COLUMN _hard_seed INTEGER")'

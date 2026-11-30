@@ -1,4 +1,4 @@
-"""SPEC-16 Amendment R14 (remainder): GitHub Actions annotations.
+"""GitHub Actions annotations.
 
 GitHub's log parser recognizes `workflow commands`_ (``::error``,
 ``::warning``, ``::notice``) and converts them into inline annotations

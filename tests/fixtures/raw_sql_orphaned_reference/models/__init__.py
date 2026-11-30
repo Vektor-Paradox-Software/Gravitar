@@ -1,5 +1,5 @@
-"""The raw SQL below matches the ALTER TABLE ADD COLUMN pattern (Section 5), but
-names a table ("ghost_table") no migration or model ever creates — Section 6's
+"""The raw SQL below matches the ALTER TABLE ADD COLUMN pattern, but
+names a table ("ghost_table") no migration or model ever creates: the
 "orphaned reference" failure mode."""
 
 from sqlalchemy import Column, Integer, String

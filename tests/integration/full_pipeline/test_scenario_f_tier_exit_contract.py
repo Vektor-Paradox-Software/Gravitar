@@ -1,6 +1,6 @@
-"""Scenario F (SPEC-12 Amendment v1.1 §3): tier and exit contract.
+"""Scenario F: tier and exit contract.
 
-Consolidates the behavioral invariants my SPEC-16 Amendment commits
+Consolidates the behavioral invariants the earlier commits
 establish, as a single integration pass over the exit-code and tier
 behavior. The individual mechanisms are tested in isolation elsewhere
 (test_r3_demotion, test_r7_coverage, test_r10_discovery); this file
@@ -116,7 +116,7 @@ def test_coverage_present_in_json_envelope() -> None:
 
 
 def test_no_error_finding_on_a_tainted_table(tmp_path: Path) -> None:
-    """R3 (Decision #2): a finding whose table has an in-scope note is
+    """A finding whose table has an in-scope note is
     demoted to review. The ``kind="fail"`` + ``severity="error"``
     combination must not survive on a tainted table — only
     ``kind="review"`` does.

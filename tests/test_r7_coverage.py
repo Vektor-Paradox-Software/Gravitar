@@ -1,6 +1,6 @@
-"""SPEC-16 Amendment R7 + T4/T5: coverage reporting and exit codes.
+"""+ T4/coverage reporting and exit codes.
 
-T4: every ``gravitar check`` run prints a coverage line, in both text and
+every ``gravitar check`` run prints a coverage line, in both text and
 JSON output. The coverage object exists on every envelope — the earlier
 foundation commit introduced it; this file asserts the T4/T5 behavior
 specifically.
@@ -29,7 +29,7 @@ from gravitar.errors import EXIT_INCOMPLETE, EXIT_SUCCESS
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
-# --- T4: coverage line is always present ---
+# --- coverage line is always present ---
 
 
 def test_coverage_line_appears_on_clean_run() -> None:
@@ -54,7 +54,7 @@ def test_coverage_object_appears_in_json_output() -> None:
     }
 
 
-# --- T5: --strict-coverage flag ---
+# --- --strict-coverage flag ---
 
 
 def test_strict_coverage_fails_a_run_with_parse_error_notes(tmp_path: Path) -> None:
@@ -74,7 +74,7 @@ def test_strict_coverage_fails_a_run_with_parse_error_notes(tmp_path: Path) -> N
     )
 
     assert without_strict.exit_code == EXIT_INCOMPLETE  # skipped revision
-    assert with_strict.exit_code == EXIT_INCOMPLETE  # T5: incomplete coverage fails CI
+    assert with_strict.exit_code == EXIT_INCOMPLETE  # incomplete coverage fails CI
 
 
 def test_strict_coverage_leaves_clean_fully_resolved_runs_alone() -> None:

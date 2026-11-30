@@ -69,7 +69,7 @@ def test_finding_id_handles_none_revision_id() -> None:
 
 
 def test_pattern_id_falls_back_to_ast_prefixed_category_with_resolution_class() -> None:
-    """SPEC-12 Amendment v1.1 G4: pattern_id now carries ``:resolved`` or
+    """pattern_id now carries ``:resolved`` or
     ``:partial`` suffix so dismissals of noisy taint-explained findings
     don't bleed into the reliability track for fully-resolved findings of
     the same category."""
@@ -83,7 +83,7 @@ def test_pattern_id_falls_back_to_ast_prefixed_category_with_resolution_class() 
 
 
 def test_pattern_id_separates_partial_from_resolved_reliability_tracks() -> None:
-    """G4: a dismissed partial-resolution ``type_mismatch`` must not share
+    """a dismissed partial-resolution ``type_mismatch`` must not share
     a reliability track with a fully-resolved real ``type_mismatch``, or
     R3 demotion compounds the hazard T7 warns about."""
     resolved = _finding(category="type_mismatch")
@@ -103,7 +103,7 @@ def test_pattern_id_uses_matched_sql_signature_when_present() -> None:
     assert pattern_id(finding) == "sql:add_column"
 
 
-# --- Section 5: distinct pattern_ids must never collapse into the same bucket ---
+# --- distinct pattern_ids must never collapse into the same bucket ---
 
 
 def test_pattern_ids_for_distinct_categories_are_distinct() -> None:

@@ -1,4 +1,4 @@
-"""SPEC-17 F-06: type_annotation_map custom mapping (str → String(50))."""
+"""F-06: type_annotation_map custom mapping (str → String(50))."""
 
 from sqlalchemy import String
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column

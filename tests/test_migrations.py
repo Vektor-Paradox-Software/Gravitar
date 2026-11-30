@@ -428,7 +428,7 @@ def upgrade() -> None:
     assert first == second
 
 
-# --- multi-head disagreement (Section 5) ---
+# --- multi-head disagreement ---
 
 
 def test_two_heads_touching_different_columns_is_not_a_disagreement(tmp_path: Path) -> None:
@@ -547,11 +547,11 @@ def upgrade() -> None:
     }
 
 
-# --- raw SQL (Section 5) ---
+# --- raw SQL ---
 
 
 def test_op_execute_dml_is_inert_under_r12(tmp_path: Path) -> None:
-    """SPEC-16 amendment R12: ``op.execute("UPDATE ...")`` is DML — classified
+    """``op.execute("UPDATE ...")`` is DML — classified
     as inert, no finding and no note. Pre-R12 this produced a broken_chain
     warning at 0.3 confidence (the "any table may be affected" noise)."""
     _write_revision(
@@ -581,7 +581,7 @@ def upgrade() -> None:
 
 
 def test_op_execute_with_non_literal_argument_becomes_a_dynamic_sql_note(tmp_path: Path) -> None:
-    """SPEC-16 amendment R12: ``op.execute(variable)`` becomes a ``dynamic_sql``
+    """``op.execute(variable)`` becomes a ``dynamic_sql``
     note (lowering overall confidence), not a 0.3-confidence broken_chain
     finding — the latter was false noise, since Gravitar genuinely can't see
     into the string."""
@@ -614,7 +614,7 @@ def upgrade() -> None:
 
 
 def test_op_execute_matching_add_column_applies_the_ddl(tmp_path: Path) -> None:
-    """SPEC-16 amendment R12: a recognized DDL pattern now actually mutates
+    """a recognized DDL pattern now actually mutates
     the schema state (previously only emitted a warning finding). The
     column ends up in the schema with ``unknown:raw_sql`` type since R12
     doesn't parse column types out of raw SQL."""

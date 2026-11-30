@@ -81,7 +81,7 @@ django:
   app_path: "blog"
 ```
 
-Milestone 10's scope is intentionally bounded: `AddField`, `RemoveField`,
+Django support is intentionally bounded: `AddField`, `RemoveField`,
 `AlterField`, `CreateModel`, `DeleteModel` are recognized (`AddIndex`/
 `RemoveIndex` are recognized but produce no finding — Gravitar's schema has no
 index concept, same as `op.create_index` on the Alembic side); relation fields

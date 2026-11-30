@@ -62,7 +62,7 @@ def live_db_url(tmp_path: Path) -> str:
     return f"sqlite:///{db_path}"
 
 
-# --- Section 4: threshold and table/column gating ---
+# --- threshold and table/column gating ---
 
 
 def test_finding_at_threshold_is_unchanged(live_db_url: str) -> None:
@@ -97,7 +97,7 @@ def test_finding_without_column_is_unchanged(live_db_url: str) -> None:
     assert result is finding
 
 
-# --- Section 6: neutral results ---
+# --- neutral results ---
 
 
 def test_nonexistent_table_is_neutral(live_db_url: str) -> None:
@@ -120,7 +120,7 @@ def test_nonexistent_column_is_neutral(live_db_url: str) -> None:
 def test_introspection_error_is_treated_as_no_value(
     live_db_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Section 6: a reflection error for one finding must not crash the run —
+    """a reflection error for one finding must not crash the run —
     same "no live value" neutral treatment as any other miss."""
     import gravitar.analysis.live_corroboration as mod
 
@@ -148,7 +148,7 @@ def test_unrecognized_live_type_is_treated_as_no_value(
     assert result is finding
 
 
-# --- Section 4: the two "live value present" branches ---
+# --- the two "live value present" branches ---
 
 
 def test_live_value_matches_migration_side(live_db_url: str) -> None:
@@ -238,7 +238,7 @@ def test_orphaned_reference_with_no_live_column_is_neutral(live_db_url: str) -> 
     assert result is finding
 
 
-# --- Section 5: connection failure fails soft ---
+# --- connection failure fails soft ---
 
 
 def test_invalid_url_fails_soft_and_leaves_findings_unchanged() -> None:

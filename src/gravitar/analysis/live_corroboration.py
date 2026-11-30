@@ -26,7 +26,7 @@ from gravitar.schema.types import normalize_type
 logger = logging.getLogger("gravitar.live_corroboration")
 
 # Only findings the static path was already unsure about are worth a live
-# round-trip; anything at or above this is left alone (Section 4).
+# round-trip; anything at or above this is left alone.
 LIVE_CORROBORATION_THRESHOLD = 0.7
 LIVE_CORROBORATION_BONUS = 0.3
 
@@ -44,9 +44,9 @@ def corroboration_bonus_live(confidence: float) -> float:
 def corroborate(findings: list[DriftFinding], live_db_url: str) -> list[DriftFinding]:
     """Corroborate every finding below LIVE_CORROBORATION_THRESHOLD against a
     live database. Connects once, runs the targeted per-finding lookups, and
-    closes before returning (Section 5) — never a persistent pool.
+    closes before returning — never a persistent pool.
 
-    Never raises: a connection failure fails soft (Section 5), logging one
+    Never raises: a connection failure fails soft, logging one
     warning (exception type only — see module docstring) and returning
     `findings` completely unchanged, exactly as if this had never been called.
     """
@@ -72,7 +72,7 @@ def _corroborate_finding(engine: Engine, finding: DriftFinding) -> DriftFinding:
 
     live_column = _introspect_single_column(engine, finding["table"], finding["column"])
     if live_column is None:
-        # Section 6: no live value either way (table/column doesn't exist
+        # no live value either way (table/column doesn't exist
         # live, or its type can't be normalized) is a neutral result, not
         # evidence for or against — leave the finding exactly as it was.
         return finding
@@ -82,7 +82,7 @@ def _corroborate_finding(engine: Engine, finding: DriftFinding) -> DriftFinding:
 
 def _introspect_single_column(engine: Engine, table: str, column: str) -> LiveColumn | None:
     """One targeted, read-only reflection query for a single named column —
-    never a blanket schema sweep (Section 2 Non-goals).
+    never a blanket schema sweep.
     """
     try:
         inspector = inspect(engine)
@@ -93,7 +93,7 @@ def _introspect_single_column(engine: Engine, table: str, column: str) -> LiveCo
                 continue
             type_str = normalize_type(col["type"])
             if type_str.startswith("unknown:"):
-                # Section 6: a live type Gravitar's own canonical vocabulary
+                # a live type Gravitar's own canonical vocabulary
                 # can't represent doesn't corroborate anything — don't guess.
                 return None
             return LiveColumn(type=type_str, nullable=bool(col["nullable"]))
@@ -130,7 +130,7 @@ def _apply_corroboration(finding: DriftFinding, live_column: LiveColumn) -> Drif
             f"live schema matches {matched_side}",
         )
     # Live state contradicts both sides — this is now a confirmed,
-    # high-confidence finding, not a low-confidence one (Section 4).
+    # high-confidence finding, not a low-confidence one.
     return _bump(finding, 1.0, 1.0, "live schema matches neither migration nor model")
 
 

@@ -1,9 +1,9 @@
-"""SPEC-15 §6 — real-world validation harness.
+"""— real-world validation harness.
 
 Runs ``gravitar check`` against a target repo and emits a structured
 report for human review. The harness does NOT automate TP/FP
 classification — that judgment requires reading the actual migration
-and model code against each finding (§4.1, §4.2). It automates the
+and model code against each finding. It automates the
 mechanical parts: fetching the repo, running the check, applying
 optional seeded-drift scenarios, bucketing findings by category and
 confidence, timing the run.
@@ -30,12 +30,12 @@ Seed-drift scenario file (YAML, optional)::
         description: "model declares flag; no migration adds it"
 
 Supported mutation types are deliberately narrow — ``add_model_column``
-is the one §4.2 explicitly calls out as "the realistic drift scenario";
-other patterns from SPEC-13 can be seeded by hand-editing the fork
+is the one called out as "the realistic drift scenario";
+other patterns can be seeded by hand-editing the fork
 before running the harness. Keeping the harness small is the point: it
 automates fetch + run + report, not the judgment calls on top of them.
 
-Non-goals (SPEC-15 §2):
+Non-goals:
 - Not a replacement for the fixture suite.
 - Not fuzzing.
 - Does not automate TP/FP classification.
@@ -94,7 +94,7 @@ def _resolve_repo(target: str, work_dir: Path) -> Path:
 
 @dataclass
 class Mutation:
-    """One seeded-drift scenario (SPEC-15 §4.2). ``description`` is
+    """One seeded-drift scenario. ``description`` is
     carried through to the report so the reviewer can map each surfaced
     finding back to the mutation that planted it."""
 
@@ -139,7 +139,7 @@ def _apply_mutation(repo: Path, mutation: Mutation) -> None:
         raise NotImplementedError(
             f"seed-drift mutation {mutation.mutation_type!r}: not implemented in-harness. "
             "Hand-author the mutation on the fork before running the harness. "
-            "See SPEC-15 §4.2."
+            "See the scenario file format in the script docstring."
         )
     model_path = repo / mutation.model_file
     if not model_path.exists():
@@ -319,9 +319,9 @@ def _render_markdown(report: dict[str, Any]) -> str:
     lines.append("")
     lines.append(
         "The harness does NOT classify these. Each row is a candidate "
-        "for human review per SPEC-15 §4.1. For each finding, read the "
+        "for human review. For each finding, read the "
         "cited migration + model code to decide TP / FP, then record "
-        "the pattern in VALIDATION-REPORT.md."
+        "the pattern in your validation notes."
     )
     lines.append("")
     if not report["findings"]:
@@ -364,7 +364,7 @@ def main(argv: list[str] | None = None) -> int:
         "--seed-drift",
         type=Path,
         default=None,
-        help="optional YAML scenario file (SPEC-15 §4.2) applied before the check",
+        help="optional YAML scenario file applied before the check",
     )
     parser.add_argument(
         "--report-out",

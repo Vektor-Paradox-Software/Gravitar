@@ -1,4 +1,4 @@
-"""SPEC-16 Amendment R14 (subset): SARIF 2.1.0 output.
+"""(subset): SARIF 2.1.0 output.
 
 Baseline/ratchet mode and ``--show-all`` are deferred — this file
 covers the straight SARIF emission path only. The amendment's
@@ -169,7 +169,7 @@ def test_notes_appear_as_tool_execution_notifications() -> None:
 
 
 def test_parse_error_note_is_notification_level_error() -> None:
-    """``parse_error`` notes (R11) are more serious than ordinary
+    """``parse_error`` notes are more serious than ordinary
     unresolved ops — a file Gravitar couldn't parse at all. SARIF
     ``error`` level reflects that."""
     note = make_unresolved(

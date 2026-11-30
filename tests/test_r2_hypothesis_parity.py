@@ -1,4 +1,4 @@
-"""SPEC-16 Amendment R2 (full): Hypothesis parity test.
+"""Hypothesis parity test.
 
 The invariant: for every SQLAlchemy type Gravitar knows about, parsing
 its source form via ``normalize_ast_type`` must produce the same

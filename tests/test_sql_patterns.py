@@ -15,7 +15,7 @@ def _sql(name: str) -> str:
     return (FIXTURES / name).read_text(encoding="utf-8")
 
 
-# --- One fixture per pattern in the Section 5 library ---
+# --- One fixture per pattern in the library ---
 
 
 def test_add_column_pattern() -> None:
@@ -80,7 +80,7 @@ def test_create_unique_index_matched_before_create_index() -> None:
     assert result.pattern_id == "sql:create_unique_index"
 
 
-# --- Section 6 failure mode: the tokenizer never crashes, no-match is the fallback ---
+# --- the tokenizer never crashes, no-match is the fallback ---
 
 
 def test_empty_string_does_not_match() -> None:

@@ -35,7 +35,7 @@ def test_custom_priors_are_honored() -> None:
     assert reliability(0, 0, alpha=1.0, beta=3.0) == pytest.approx(0.25)
 
 
-# --- Property tests: convergence direction and range (Section 6) ---
+# --- Property tests: convergence direction and range ---
 
 
 @given(st.integers(min_value=0, max_value=1000))

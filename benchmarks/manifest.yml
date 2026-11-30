@@ -1,4 +1,4 @@
-# Benchmark harness manifest. SPEC-16 R0.
+# Benchmark harness manifest.
 #
 # Paths are resolved relative to `benchmarks/`. Each entry lists one
 # project to analyze. v1 ships two self-test entries so a fresh clone
@@ -37,10 +37,10 @@ projects:
 #    project_path: /path/to/airflow@<sha>
 #    oracle: oracles/airflow.yml
 #    oracle_scope: { types: true }
-#    notes: "airflow <sha> — SPEC-16 R0 baseline project 1/5"
+#    notes: "airflow <sha>, baseline project 1/5"
 
 # ---------------------------------------------------------------------
-# SPEC-18 ProjectUnits for the Postgres oracle harness.
+# ProjectUnits for the Postgres oracle harness.
 # Separate top-level key from `projects:` on purpose — the two harnesses
 # answer different questions. T0 only needs these parsed and listed;
 # T1+ fill in the actual oracle execution.
