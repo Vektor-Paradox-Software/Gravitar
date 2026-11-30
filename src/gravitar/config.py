@@ -123,7 +123,7 @@ def resolve_config(repo_path: Path, config_override: Path | None) -> ResolvedCon
     or if the config file itself is malformed or contains unknown keys.
 
     A `django:` section switches the whole repository to Django mode;
-    absent, Gravitar assumes Alembic, unchanged from pre-Milestone-10 behavior.
+    absent, Gravitar assumes Alembic.
     """
     config_path = config_override or (repo_path / ".gravitar.yml")
     user_config: dict[str, Any] = {}

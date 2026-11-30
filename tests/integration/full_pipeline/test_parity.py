@@ -1,5 +1,5 @@
-"""Scenario A: cross-parser parity — the load-bearing test of this
-whole milestone.
+"""Scenario A: cross-parser parity, the load-bearing test of the
+DSL-agnostic core.
 
     Alembic source   Django source
 Fully resolved             X               X   <- this file

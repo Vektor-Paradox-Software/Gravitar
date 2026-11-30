@@ -407,14 +407,14 @@ def test_feedback_confirm_then_check_raises_confidence_for_that_pattern(tmp_path
 
 # --- --live-db-url ---
 #
-# Commit checkpoint: absent, output is byte-for-byte unchanged from
-# pre-Milestone-11 behavior (already proven by every fixture test above, none
-# of which pass the flag) — these add the flag's own behavior on top.
+# Without the flag, output is byte-for-byte unchanged (already proven by
+# every fixture test above, none of which pass the flag); these add the
+# flag's own behavior on top.
 
 
-def test_live_db_url_absent_matches_the_pre_milestone_11_golden_file() -> None:
-    """The exact same golden file test_output.py checks — proof this milestone
-    changed nothing about default (no-flag) text output."""
+def test_live_db_url_absent_matches_the_default_golden_file() -> None:
+    """The exact same golden file test_output.py checks: proof the flag
+    changes nothing about default (no-flag) text output."""
     result = CliRunner().invoke(main, ["check", str(FIXTURES / "unknown_type"), "--no-color"])
 
     golden = (FIXTURES / "unknown_type" / "expected_output.txt").read_text(encoding="utf-8")
